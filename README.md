@@ -2,6 +2,8 @@
 
 A live dashboard that finds undervalued Fantasy Premier League players: the ones producing more expected goal involvement (xGI) than their price suggests, shown with their next five fixtures and how hard those fixtures are. It runs on the current season's data from the public FPL API and refreshes every hour.
 
+**[Open the live dashboard →](https://rahib-fpl-moneyball.streamlit.app)**
+
 ![Dashboard](docs/dashboard.png)
 
 | | |

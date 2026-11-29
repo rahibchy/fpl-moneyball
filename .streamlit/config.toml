@@ -1,0 +1,17 @@
+# Dovetail-style dark theme: near-black canvas, one cornflower-blue accent, Inter type, 8px corners.
+[theme]
+base = "dark"
+primaryColor = "#6798ff"
+backgroundColor = "#0a0a0a"
+secondaryBackgroundColor = "#141414"
+textColor = "#ffffff"
+borderColor = "#1e1e1e"
+baseRadius = "8px"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&display=swap"
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

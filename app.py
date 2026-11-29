@@ -14,11 +14,11 @@ st.markdown("Identify undervalued assets using **Expected Goal Involvement (xGI)
 def load_data():
     # A. Fetch Main Data (Players & Teams)
     url_static = 'https://fantasy.premierleague.com/api/bootstrap-static/'
-    response_static = requests.get(url_static).json()
-    
+    response_static = requests.get(url_static, timeout=30).json()
+
     # B. Fetch Fixtures (Schedule)
     url_fixtures = 'https://fantasy.premierleague.com/api/fixtures/'
-    response_fixtures = requests.get(url_fixtures).json()
+    response_fixtures = requests.get(url_fixtures, timeout=30).json()
     
     # --- PROCESS TEAMS ---
     teams = pd.DataFrame(response_static['teams'])
@@ -31,21 +31,22 @@ def load_data():
     # Filter for future fixtures only
     next_fixtures = fixtures[fixtures['finished'] == False].copy()
     
-    # Create a simplified dictionary: {team_id: "ARS(H), CHE(A)..."}
+    # Create a simplified dictionary: {team_id: "ARS (H, 4), CHE (A, 3)..."}
+    # The number is FPL's official fixture difficulty rating (1 = easiest, 5 = hardest)
     team_schedule = {i: [] for i in range(1, 21)}
-    
+
     for idx, row in next_fixtures.iterrows():
         # Iterate through upcoming games and assign to both Home and Away teams
         # We limit to next 5 games per team logic later, but collect all first
         if row['team_h'] in team_schedule:
             opp_name = team_short_map.get(row['team_a'], "Unknown")
             diff = row['team_h_difficulty']
-            team_schedule[row['team_h']].append(f"{opp_name} (H)")
-            
+            team_schedule[row['team_h']].append(f"{opp_name} (H, {diff})")
+
         if row['team_a'] in team_schedule:
             opp_name = team_short_map.get(row['team_h'], "Unknown")
             diff = row['team_a_difficulty']
-            team_schedule[row['team_a']].append(f"{opp_name} (A)")
+            team_schedule[row['team_a']].append(f"{opp_name} (A, {diff})")
             
     # Keep only next 5 and join into string
     final_schedule_map = {}
@@ -138,7 +139,7 @@ if not filtered_df.empty:
         color_discrete_map=custom_colors,
         trendline="ols",
         trendline_scope="overall",
-        trendline_color_override="#FFFFFF", # White trendline for contrast
+        trendline_color_override="#8A8F98", # Neutral grey, visible on light and dark themes
         title="<b>Moneyball Matrix:</b> Bubble Size = xGI per 90"
     )
     
@@ -152,15 +153,24 @@ if not filtered_df.empty:
         margin=dict(l=40, r=40, t=60, b=40)
     )
     
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     # --- 5. DATA TABLE ---
     st.markdown("### 📋 Detailed Data View")
     st.dataframe(
         filtered_df.sort_values(by='xgi_per_90', ascending=False),
+        hide_index=True,
         column_config={
-            "next_5_fixtures": st.column_config.TextColumn("Upcoming Fixtures", width="medium"),
+            "web_name": "Player",
+            "team_name": "Team",
+            "position": "Pos",
+            "price": st.column_config.NumberColumn("Price (£m)", format="%.1f"),
+            "minutes": "Minutes",
+            "total_points": "Points",
+            "expected_goal_involvements": st.column_config.NumberColumn("xGI", format="%.2f"),
             "xgi_per_90": st.column_config.NumberColumn("xGI/90", format="%.2f"),
+            "next_5_fixtures": st.column_config.TextColumn("Next 5 fixtures (H/A, difficulty)", width="large"),
+            "chance_of_playing_next_round": st.column_config.NumberColumn("Fit next round (%)"),
         }
     )
 

@@ -1,77 +1,55 @@
-# ⚽ FPL Moneyball Dashboard
+# FPL Moneyball Dashboard
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
-![Streamlit](https://img.shields.io/badge/Streamlit-1.28-FF4B4B)
-![Plotly](https://img.shields.io/badge/Plotly-5.18-3F4F75)
-![Status](https://img.shields.io/badge/Status-Live-success)
+A Streamlit dashboard that looks for undervalued Fantasy Premier League players. It compares each player's price with their expected goal involvement (xGI) and shows every player's next five fixtures with FPL's difficulty rating, using live data from the public FPL API.
 
-**An interactive data science tool to identify undervalued Fantasy Premier League (FPL) assets using regression analysis.**
+![Dashboard](docs/dashboard.png)
 
-## 📖 Project Overview
-This project applies **"Moneyball" principles** to Fantasy Premier League data. Instead of relying on total points (descriptive), it analyzes the relationship between **Price** and **ICT Index** (predictive) to find players who are statistically underpriced.
+## What it does
 
-The dashboard automates data retrieval from the official FPL API, processes it using Pandas, and visualizes market inefficiencies using an interactive Streamlit web app.
+- **Live data:** pulls players, teams and fixtures from the public FPL API (`bootstrap-static` and `fixtures` endpoints) on every load, cached for the session.
+- **Price vs xGI chart:** plots each player's price against total xGI, with bubble size showing xGI per 90 minutes. An OLS trendline marks the expected xGI for each price, so players well above the line produce more than their price suggests.
+- **Fixture view:** lists each player's next five fixtures as opponent, home or away, and FPL's difficulty rating (1 easiest, 5 hardest), shown in the chart tooltip and the table.
+- **Filters:** position, price range and minimum minutes played, so low-minute players do not distort the per-90 numbers.
+- **Data table:** all filtered players sorted by xGI per 90, with points, minutes and availability for the next round.
 
-### 🎯 Key Features
-* **Automated ETL Pipeline:** Fetches live data directly from the FPL `bootstrap-static` API endpoint.
-* **Moneyball Regression Analysis:** Uses OLS (Ordinary Least Squares) regression to establish a "Fair Value" trendline for every price point.
-* **Value Identification:** Instantly highlights players **above the trendline** (Undervalued/Gems) vs. those below it (Overpriced).
-* **Interactive Filtering:** Users can filter by Position, Price Range (£4.0m - £14.0m), and Minimum Minutes played to remove noise.
-* **Dynamic ROI Metrics:** Calculates "Points Per Million" (ROI) dynamically for all filtered players.
+## How it works
 
-## 📊 Dashboard Preview
+1. Fetch the two API endpoints with `requests`.
+2. Map team IDs to names and build each team's next five unfinished fixtures with their difficulty ratings.
+3. Convert xG, xA and xGI to numbers and compute `xGI per 90 = xGI / minutes × 90`.
+4. Filter by the sidebar inputs and plot with Plotly Express, using a statsmodels OLS trendline across all filtered players.
 
-*(Place a screenshot of your dashboard here. Name it 'dashboard_preview.png' and add it to your repo)*
-![Dashboard Example](dashboard_preview.png)
+## Tech stack
 
-## 🛠️ Tech Stack
-* **Core Logic:** Python (Pandas, NumPy)
-* **Data Visualization:** Plotly Express (Interactive Scatter Plots)
-* **Web Framework:** Streamlit
-* **Statistical Modeling:** Statsmodels (OLS Regression)
-* **Data Source:** [FPL Official API](https://fantasy.premierleague.com/api/bootstrap-static/)
+Python, Streamlit, pandas, requests, Plotly Express, statsmodels.
 
-## 🚀 How to Run Locally
+## Run it locally
 
-1.  **Clone the Repository**
-    ```bash
-    git clone [https://github.com/yourusername/fpl-moneyball.git](https://github.com/yourusername/fpl-moneyball.git)
-    cd fpl-moneyball
-    ```
+```bash
+git clone https://github.com/rahibchy/fpl-moneyball.git
+cd fpl-moneyball
+pip install -r requirements.txt
+streamlit run app.py
+```
 
-2.  **Install Dependencies**
-    ```bash
-    pip install -r requirements.txt
-    ```
+The app opens at http://localhost:8501. It needs an internet connection for the FPL API.
 
-3.  **Run the App**
-    ```bash
-    streamlit run app.py
-    ```
+## Project structure
 
-## 📂 Project Structure
 ```text
-├── app.py                # Main application script
-├── requirements.txt      # List of dependencies
-├── README.md             # Project documentation
-└── .gitignore           # Git ignore rules
+app.py             Streamlit app: data loading, filters, chart and table
+requirements.txt   Python dependencies
+docs/dashboard.png Screenshot used in this README
+```
 
-🧠 Strategic Insights
-The core hypothesis of this tool is that Price should correlate with Influence, Creativity, and Threat (ICT).
+## Version history
 
-Trendline: Represents the league-average performance for a given price.
+- **v1:** price vs ICT Index with an OLS trendline.
+- **v2 (current):** price vs xGI, xGI per 90 and next-five fixtures with difficulty ratings.
 
-Residuals: The vertical distance from a player bubble to the trendline represents their Value Over Replacement.
+## Limitations
 
-Positive Residual: The player is generating more underlying stats than their price tag implies (Buy).
+- xGI totals favour players with more minutes; use the minutes filter or read the bubble size (xGI per 90).
+- The FPL API is undocumented and can change or rate-limit without notice.
 
-Negative Residual: The player is underperforming relative to their cost (Sell/Avoid).
-
-🔜 Roadmap
-[ ] Fixture Difficulty Integration: Overlay next 5 fixtures on the tooltip.
-
-[ ] xG/xA Import: Replace ICT Index with Understat xG data for higher precision.
-
-[ ] Historical Analysis: Compare current season trends with previous seasons.
-
-Created by Rahib Mabsur Chowdhury
+Built by Rahib Mabsur Chowdhury.

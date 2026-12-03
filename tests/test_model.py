@@ -1,0 +1,122 @@
+"""Checks for the expected-points model, on small hand-made data (no network)."""
+import math
+
+import pytest
+
+from fpl import model
+
+
+def element(pid, team, pos, cost, minutes, starts, xg="0.0", xa="0.0", xgc="0.0", dc=0, saves=0, bonus=0,
+            status="a", chance=None):
+    return {"id": pid, "code": 1000 + pid, "web_name": f"P{pid}", "team": team, "element_type": pos,
+            "now_cost": cost, "minutes": minutes, "starts": starts, "expected_goals": xg,
+            "expected_assists": xa, "expected_goal_involvements": "0", "expected_goals_conceded": xgc,
+            "defensive_contribution": dc, "saves": saves, "bonus": bonus, "status": status,
+            "chance_of_playing_next_round": chance, "form": "0", "ep_next": "0", "selected_by_percent": "1.0",
+            "total_points": 0, "points_per_game": "0", "cost_change_event": 0, "cost_change_start": 0,
+            "transfers_in_event": 0, "transfers_out_event": 0, "price_change_percent": "0",
+            "penalties_order": None, "direct_freekicks_order": None, "corners_and_indirect_freekicks_order": None}
+
+
+@pytest.fixture
+def league():
+    teams = [{"id": i, "code": 10 + i, "name": f"Team {i}", "short_name": f"T{i}"} for i in (1, 2, 3, 4)]
+    elements = []
+    pid = 1
+    for team in (1, 2, 3, 4):
+        strong = team == 1
+        elements.append(element(pid, team, 1, 50, 900, 10, xgc="8.0" if strong else "15.0", saves=25)); pid += 1
+        for k in range(3):
+            elements.append(element(pid, team, 2, 45 + k * 5, 900, 10, xg="0.5", xa="0.5", dc=90)); pid += 1
+        for k in range(3):
+            elements.append(element(pid, team, 3, 50 + k * 10, 900, 10, xg="2.0" if strong else "1.0",
+                                    xa="1.5", dc=60, bonus=3 + k)); pid += 1
+        elements.append(element(pid, team, 4, 70, 900, 10, xg="6.0" if strong else "4.0", xa="1.0", bonus=8)); pid += 1
+    events = [{"id": e, "deadline_time": f"2026-08-{10 + e:02d}T10:00:00Z", "is_current": e == 10,
+               "is_next": e == 11, "finished": e <= 10} for e in range(1, 16)]
+    fixtures = []
+    fid = 1
+    for e in range(1, 11):  # ten finished gameweeks, everyone plays
+        fixtures += [{"id": fid, "event": e, "team_h": 1, "team_a": 2, "finished": True, "kickoff_time": None},
+                     {"id": fid + 1, "event": e, "team_h": 3, "team_a": 4, "finished": True, "kickoff_time": None}]
+        fid += 2
+    fixtures += [
+        {"id": 100, "event": 11, "team_h": 1, "team_a": 2, "finished": False, "kickoff_time": "2026-08-21T14:00:00Z"},
+        {"id": 101, "event": 11, "team_h": 3, "team_a": 4, "finished": False, "kickoff_time": "2026-08-21T14:00:00Z"},
+        {"id": 102, "event": 12, "team_h": 2, "team_a": 1, "finished": False, "kickoff_time": "2026-08-28T14:00:00Z"},
+        {"id": 103, "event": 12, "team_h": 2, "team_a": 3, "finished": False, "kickoff_time": "2026-08-29T14:00:00Z"},
+    ]  # GW12: team 2 has a double, team 4 a blank
+    static = {"teams": teams, "elements": elements, "events": events, "total_players": 100}
+    return static, fixtures
+
+
+def test_season_meta(league):
+    meta = model.season_meta(league[0])
+    assert meta["season"] == "2026/27"
+    assert meta["next_event"] == 11
+    assert meta["current_event"] == 10
+
+
+def test_team_strength_ranks_the_strong_team_first(league):
+    teams = model.team_table(*league).set_index("id")
+    assert teams.loc[1, "xg_for"] > teams.loc[2, "xg_for"]
+    assert teams.loc[1, "xg_against"] < teams.loc[2, "xg_against"]
+    assert (teams["played"] == 10).all()
+
+
+def test_doubles_and_blanks(league):
+    static, fixtures = league
+    teams = model.team_table(static, fixtures)
+    runs = model.fixture_runs(fixtures, teams, first_event=11, horizon=2)
+    assert len(runs[(runs.team == 2) & (runs.event == 12)]) == 2
+    assert runs[(runs.team == 4) & (runs.event == 12)].empty
+    assert runs["difficulty"].between(1, 5).all()
+
+
+def test_home_advantage(league):
+    static, fixtures = league
+    teams = model.team_table(static, fixtures)
+    runs = model.fixture_runs(fixtures, teams, first_event=11, horizon=2)
+    home = runs[(runs.team == 1) & (runs.event == 11)].iloc[0]
+    away = runs[(runs.team == 1) & (runs.event == 12)].iloc[0]
+    assert home["home"] and not away["home"]
+    assert home["attack_mult"] > away["attack_mult"]  # same opponent, so only the venue differs
+
+
+def test_poisson_helpers():
+    assert model.poisson_at_least(0, 3) == 0
+    assert model.poisson_at_least(2.0, 0) == pytest.approx(1.0)
+    assert model.poisson_at_least(2.0, 1) == pytest.approx(1 - math.exp(-2))
+    # E[floor(X/2)] for small means is about zero, and grows with the mean
+    assert model.expected_conceded_deduction(0.01) < 0.001
+    assert model.expected_conceded_deduction(2.0) > model.expected_conceded_deduction(1.0)
+
+
+def test_availability_flags():
+    assert model.availability("a", None) == 1.0
+    assert model.availability("d", 75) == 0.75
+    assert model.availability("i", 0) == 0.0
+    assert model.availability("u", float("nan")) == 0.0
+
+
+def test_injured_player_scores_nothing(league):
+    static, fixtures = league
+    static["elements"][-1]["status"], static["elements"][-1]["chance_of_playing_next_round"] = "i", 0
+    _, _, _, players = model.build(static, fixtures)
+    injured = players[players["id"] == static["elements"][-1]["id"]].iloc[0]
+    assert injured["xp_5"] == pytest.approx(0)
+    assert math.isnan(injured["value"])
+
+
+def test_double_gameweek_beats_blank(league):
+    _, _, _, players = model.build(*league, horizon=2)
+    fwd = players[players["position"] == "FWD"].set_index("team")
+    assert fwd.loc[2, "xp_5"] > fwd.loc[4, "xp_5"]  # team 2 plays three times, team 4 once
+
+
+def test_value_is_relative_within_position(league):
+    _, _, _, players = model.build(*league)
+    scored = players.dropna(subset=["value"])
+    for pos, group in scored.groupby("position"):
+        if len(group) >= 5:
+            assert abs(group["value"].mean()) < 1e-6  # residuals of a least-squares line average zero

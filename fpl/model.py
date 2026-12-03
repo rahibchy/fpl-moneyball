@@ -1,0 +1,270 @@
+"""The expected-points model and the value score.
+
+Everything is computed from the public FPL API alone, and every step is simple enough to explain
+on the page:
+
+1. Team strength. Each team's attack is its players' total xG per match; its defence is the xG its
+   goalkeepers conceded per match. Both are pulled slightly towards the league average so a few
+   odd matches don't dominate.
+2. Fixtures. For each upcoming match, a team's expected goals for and against come from its own
+   strength, the opponent's, and home advantage. Fixture difficulty (1 easiest, 5 hardest) is the
+   opponent's strength at that venue, in fifths of all the fixtures shown.
+3. Players. Per-90 rates (xG, xA, defensive contributions, saves, bonus) are pulled towards the
+   position average in proportion to how few minutes a player has. Expected minutes come from
+   minutes per team match so far, times FPL's chance of playing.
+4. Expected points per fixture, using FPL scoring: appearance, goals, assists, clean sheets, goals
+   conceded, defensive contribution points, saves and bonus.
+5. Value score: expected points over the next five gameweeks above what players at that price and
+   position usually get (a straight line fitted per position).
+"""
+import math
+
+import numpy as np
+import pandas as pd
+
+POSITIONS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
+GOAL_POINTS = {"GKP": 10, "DEF": 6, "MID": 5, "FWD": 4}
+CLEAN_SHEET_POINTS = {"GKP": 4, "DEF": 4, "MID": 1, "FWD": 0}
+DC_THRESHOLD = {"GKP": None, "DEF": 10, "MID": 12, "FWD": 12}  # defensive contributions for 2 points
+ASSIST_POINTS = 3
+HOME_ADVANTAGE = 1.10    # home teams create about 10% more xG, away teams about 10% less
+TEAM_PRIOR_GAMES = 3     # league-average matches added to each team's record
+PLAYER_PRIOR_90S = 4     # position-average 90s added to each player's per-90 rates
+HORIZON = 5              # gameweeks in the value window
+MIN_MINUTES_FOR_VALUE = 270
+
+
+def num(series):
+    return pd.to_numeric(series, errors="coerce").fillna(0.0)
+
+
+# --- Season -------------------------------------------------------------------------------
+def season_meta(static):
+    events = static["events"]
+    current = next((e for e in events if e.get("is_current")), None)
+    upcoming = next((e for e in events if e.get("is_next")), None)
+    start_year = int(events[0]["deadline_time"][:4])
+    return {
+        "season": f"{start_year}/{(start_year + 1) % 100:02d}",
+        "current_event": current["id"] if current else 0,
+        "current_finished": bool(current and current.get("finished")),
+        "next_event": upcoming["id"] if upcoming else None,
+        "next_deadline": upcoming["deadline_time"] if upcoming else None,
+        "total_players": static.get("total_players"),
+    }
+
+
+# --- Teams --------------------------------------------------------------------------------
+def team_table(static, fixtures):
+    """One row per team: ids, names, matches played, and attack/defence in xG per match."""
+    teams = pd.DataFrame(static["teams"])[["id", "code", "name", "short_name"]]
+    players = pd.DataFrame(static["elements"])
+    fx = pd.DataFrame(fixtures)
+    done = fx[fx["finished"]]
+    played = pd.concat([done["team_h"], done["team_a"]]).value_counts()
+    teams["played"] = teams["id"].map(played).fillna(0).astype(int)
+
+    xg_for = num(players["expected_goals"]).groupby(players["team"]).sum()
+    keepers = players[players["element_type"] == 1]
+    xg_against = num(keepers["expected_goals_conceded"]).groupby(keepers["team"]).sum()
+
+    games = teams["played"].clip(lower=1)
+    raw_for = teams["id"].map(xg_for).fillna(0) / games
+    raw_against = teams["id"].map(xg_against).fillna(0) / games
+    w = teams["played"] / (teams["played"] + TEAM_PRIOR_GAMES)
+    teams["xg_for"] = w * raw_for + (1 - w) * raw_for.mean()
+    teams["xg_against"] = w * raw_against + (1 - w) * raw_against.mean()
+    return teams
+
+
+# --- Fixtures -----------------------------------------------------------------------------
+def fixture_runs(fixtures, teams, first_event, horizon=HORIZON):
+    """One row per team per upcoming fixture in gameweeks first_event .. first_event+horizon-1.
+    Doubles give two rows in one gameweek; a blank gives none."""
+    if first_event is None:
+        return pd.DataFrame(columns=["team", "event", "opponent", "home", "attack_mult", "goals_against",
+                                     "difficulty", "kickoff_time"])
+    fx = pd.DataFrame(fixtures)
+    fx = fx[(~fx["finished"]) & fx["event"].between(first_event, first_event + horizon - 1)]
+    t = teams.set_index("id")
+    avg_for, avg_against = t["xg_for"].mean(), t["xg_against"].mean()
+
+    rows = []
+    for _, f in fx.iterrows():
+        for team, opp, home in ((f["team_h"], f["team_a"], True), (f["team_a"], f["team_h"], False)):
+            venue = HOME_ADVANTAGE if home else 1 / HOME_ADVANTAGE
+            attack_mult = t.at[opp, "xg_against"] / avg_against * venue
+            goals_against = t.at[team, "xg_against"] * (t.at[opp, "xg_for"] / avg_for) / venue
+            # Opponent strength at this venue: how much they create plus how little they allow
+            opp_strength = (t.at[opp, "xg_for"] / avg_for) * venue ** -1 + (avg_against / t.at[opp, "xg_against"]) / venue
+            rows.append({"team": team, "event": int(f["event"]), "opponent": opp, "home": home,
+                         "attack_mult": attack_mult, "goals_against": goals_against,
+                         "opp_strength": opp_strength, "kickoff_time": f["kickoff_time"]})
+    runs = pd.DataFrame(rows)
+    if runs.empty:
+        runs["difficulty"] = []
+        return runs
+    # Fifths of the fixtures shown: 1 = the easiest 20%, 5 = the hardest 20%
+    runs["difficulty"] = (runs["opp_strength"].rank(pct=True, method="average") * 5).clip(upper=4.999).astype(int) + 1
+    return runs.sort_values(["team", "event", "kickoff_time"]).reset_index(drop=True)
+
+
+# --- Players ------------------------------------------------------------------------------
+def availability(status, chance):
+    """Probability a player is available, from FPL's status and chance-of-playing flags."""
+    if chance is not None and not (isinstance(chance, float) and math.isnan(chance)):
+        return float(chance) / 100
+    return 1.0 if status == "a" else 0.0
+
+
+def player_table(static, teams):
+    p = pd.DataFrame(static["elements"]).copy()
+    p["position"] = p["element_type"].map(POSITIONS)
+    p["price"] = p["now_cost"] / 10
+    for col in ["minutes", "starts", "expected_goals", "expected_assists", "expected_goal_involvements",
+                "defensive_contribution", "saves", "bonus", "form", "ep_next", "selected_by_percent",
+                "total_points", "points_per_game", "cost_change_event", "cost_change_start",
+                "transfers_in_event", "transfers_out_event", "price_change_percent"]:
+        p[col] = num(p[col]) if col in p else 0.0
+
+    t = teams.set_index("id")
+    p["team_code"] = p["team"].map(t["code"])
+    p["team_name"] = p["team"].map(t["name"])
+    p["team_short"] = p["team"].map(t["short_name"])
+    team_games = p["team"].map(t["played"]).clip(lower=1)
+
+    # Per-90 rates, pulled towards the position average by PLAYER_PRIOR_90S of average play
+    nineties = p["minutes"] / 90
+    for stat in ["expected_goals", "expected_assists", "defensive_contribution", "saves", "bonus"]:
+        raw = np.where(nineties > 0, p[stat] / nineties.replace(0, np.nan), 0.0)
+        p[f"{stat}_raw90"] = raw
+        regulars = p["minutes"] >= 900
+        pos_mean = p[regulars].groupby("position")[stat].sum() / (p[regulars].groupby("position")["minutes"].sum() / 90)
+        prior = p["position"].map(pos_mean).fillna(0)
+        p[f"{stat}_90"] = (nineties * p[f"{stat}_raw90"] + PLAYER_PRIOR_90S * prior) / (nineties + PLAYER_PRIOR_90S)
+
+    p["xg_90"], p["xa_90"] = p["expected_goals_90"], p["expected_assists_90"]
+    p["xgi_90"] = p["xg_90"] + p["xa_90"]
+    p["xgi_90_raw"] = p["expected_goals_raw90"] + p["expected_assists_raw90"]
+
+    # Minutes: share of team matches started, minutes per start, and FPL's availability flag
+    p["available"] = [availability(s, c) for s, c in zip(p["status"], p["chance_of_playing_next_round"])]
+    p["start_share"] = (p["starts"] / team_games).clip(upper=1)
+    p["mins_per_start"] = np.where(p["starts"] > 0, (p["minutes"] / p["starts"].replace(0, np.nan)).clip(upper=90), 0)
+    p["exp_minutes"] = p["available"] * (p["minutes"] / team_games).clip(upper=90)
+    p["p_60"] = p["available"] * p["start_share"] * (p["mins_per_start"] / 75).clip(upper=1)
+    p["p_play"] = np.where(p["minutes"] > 0, p["available"] * (p["start_share"] + 0.25).clip(upper=1), 0)
+    p["set_pieces"] = [set_piece_label(r) for r in p.to_dict("records")]
+    return p
+
+
+def set_piece_label(r):
+    duties = []
+    if r.get("penalties_order") == 1:
+        duties.append("Pens")
+    if r.get("direct_freekicks_order") == 1:
+        duties.append("FKs")
+    if r.get("corners_and_indirect_freekicks_order") == 1:
+        duties.append("Corners")
+    return " · ".join(duties)
+
+
+# --- Expected points ----------------------------------------------------------------------
+def poisson_at_least(mean, k):
+    """P(X >= k) for X ~ Poisson(mean)."""
+    if mean <= 0:
+        return 0.0
+    term, cdf = math.exp(-mean), 0.0
+    for i in range(k):
+        cdf += term
+        term *= mean / (i + 1)
+    return max(0.0, 1 - cdf)
+
+
+def expected_conceded_deduction(goals_against):
+    """E[floor(X / 2)] for X ~ Poisson(goals_against): FPL takes 1 point per 2 goals conceded."""
+    total, term = 0.0, math.exp(-goals_against)
+    for k in range(0, 15):
+        if k:
+            term *= goals_against / k
+        total += (k // 2) * term
+    return total
+
+
+def fixture_points(player, fixture):
+    """Expected FPL points for one player in one fixture. Returns a dict of the parts."""
+    pos = player["position"]
+    share = player["exp_minutes"] / 90
+    attack = fixture["attack_mult"]
+    ga = fixture["goals_against"]
+    p60 = player["p_60"]
+
+    parts = {
+        "appearance": player["p_play"] + p60,
+        "goals": share * player["xg_90"] * attack * GOAL_POINTS[pos],
+        "assists": share * player["xa_90"] * attack * ASSIST_POINTS,
+        "clean_sheet": p60 * math.exp(-ga) * CLEAN_SHEET_POINTS[pos],
+        "conceded": -p60 * expected_conceded_deduction(ga) if pos in ("GKP", "DEF") else 0.0,
+        "saves": share * player["saves_90"] / 3 if pos == "GKP" else 0.0,
+        "bonus": share * player["bonus_90"],
+        "defensive": 0.0,
+    }
+    threshold = DC_THRESHOLD[pos]
+    if threshold and player["mins_per_start"] > 0:
+        per_start = player["defensive_contribution_90"] * player["mins_per_start"] / 90
+        parts["defensive"] = 2 * player["available"] * player["start_share"] * poisson_at_least(per_start, threshold)
+    return parts
+
+
+def expected_points(players, runs, first_event, horizon=HORIZON):
+    """Adds xp_next (next gameweek), xp_5 (next `horizon` gameweeks) and the parts of xp_5."""
+    out = players.copy()
+    by_team = {team: g.to_dict("records") for team, g in runs.groupby("team")} if not runs.empty else {}
+    part_names = ["appearance", "goals", "assists", "clean_sheet", "conceded", "saves", "bonus", "defensive"]
+    xp_next, xp_5, parts_5 = [], [], {k: [] for k in part_names}
+    for r in out.to_dict("records"):
+        totals = dict.fromkeys(part_names, 0.0)
+        nxt = 0.0
+        for f in by_team.get(r["team"], []):
+            parts = fixture_points(r, f)
+            pts = sum(parts.values())
+            for k in part_names:
+                totals[k] += parts[k]
+            if f["event"] == first_event:
+                nxt += pts
+        xp_next.append(nxt)
+        xp_5.append(sum(totals.values()))
+        for k in part_names:
+            parts_5[k].append(totals[k])
+    out["xp_next"], out["xp_5"] = xp_next, xp_5
+    for k in part_names:
+        out[f"xp5_{k}"] = parts_5[k]
+    return out
+
+
+def add_value(players):
+    """Value score: xp_5 above a straight line of xp_5 on price, fitted separately per position on
+    players with enough minutes to judge. Players without enough minutes get no score."""
+    out = players.copy()
+    out["value"] = np.nan
+    out["value_fit"] = np.nan
+    eligible = (out["minutes"] >= MIN_MINUTES_FOR_VALUE) & (out["available"] > 0)
+    for pos in POSITIONS.values():
+        mask = eligible & (out["position"] == pos)
+        group = out[mask]
+        if len(group) < 5 or group["price"].nunique() < 2:
+            continue
+        slope, intercept = np.polyfit(group["price"], group["xp_5"], 1)
+        out.loc[out["position"] == pos, "value_fit"] = slope * out.loc[out["position"] == pos, "price"] + intercept
+        out.loc[mask, "value"] = group["xp_5"] - (slope * group["price"] + intercept)
+    return out
+
+
+def build(static, fixtures, horizon=HORIZON):
+    """Everything the page needs: season info, teams, fixture runs and scored players."""
+    meta = season_meta(static)
+    teams = team_table(static, fixtures)
+    first = meta["next_event"]
+    runs = fixture_runs(fixtures, teams, first, horizon)
+    players = add_value(expected_points(player_table(static, teams), runs, first, horizon))
+    return meta, teams, runs, players

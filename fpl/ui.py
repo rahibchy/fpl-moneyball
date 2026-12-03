@@ -1,0 +1,238 @@
+"""HTML builders for the page: player cards, fixture chips, the deadline bar and the fixture ticker.
+
+Pure functions that return strings, so they can be tested. Rules they follow (see
+docs/design-principles.md):
+- Every name goes through escape(); numbers sit in .num spans (tabular figures, never wrapping).
+- The output has no blank lines and no deep indentation. Streamlit renders it through Markdown,
+  where a blank line or a 4-space indent would turn the rest of the block into a code block.
+- One colour, one meaning: green = in your favour, magenta = against you, amber = doubt.
+"""
+from datetime import datetime, timezone
+from html import escape
+
+MINUS = "−"
+
+
+# --- Numbers ------------------------------------------------------------------------------
+def signed(x, digits=1):
+    """+5.3 / −0.4 with a true minus sign; 0.0 shows unsigned."""
+    text = f"{abs(x):.{digits}f}"
+    if text == f"{0:.{digits}f}":
+        return text
+    return ("+" if x > 0 else MINUS) + text
+
+
+def price(x):
+    return f"£{x:.1f}m"
+
+
+def signed_price(x):
+    """+£0.3m / −£0.2m."""
+    return ("+" if x > 0 else MINUS if x < 0 else "") + f"£{abs(x):.1f}m"
+
+
+def pct(x):
+    return f"{x:.1f}%"
+
+
+def num(text, cls=""):
+    return f'<span class="num {cls}">{escape(str(text))}</span>'
+
+
+def countdown(deadline, now=None):
+    """'1 d 7 h', '3 h 20 min', '12 min', or None once the deadline has passed."""
+    now = now or datetime.now(timezone.utc)
+    seconds = int((deadline - now).total_seconds())
+    if seconds <= 0:
+        return None
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes = rest // 60
+    if days:
+        return f"{days} d {hours} h"
+    if hours:
+        return f"{hours} h {minutes} min"
+    return f"{max(minutes, 1)} min"
+
+
+# --- Availability -------------------------------------------------------------------------
+def availability_flag(status, chance):
+    """FPL's own convention: doubtful players show their chance of playing in amber; injured,
+    suspended or unavailable players show 'Out'. Fit players show nothing."""
+    if status == "a":
+        return ""
+    if status == "d" and chance is not None and chance == chance and chance > 0:
+        return f'<span class="flag doubt" title="Chance of playing next round">{num(f"{chance:.0f}%")}</span>'
+    label = {"s": "Suspended", "u": "Unavailable", "n": "Not in squad"}.get(status, "Out")
+    return f'<span class="flag out">{label}</span>'
+
+
+# --- Fixtures -----------------------------------------------------------------------------
+def chip(opponent, home, level, title=""):
+    """One fixture: opponent code over venue and difficulty. Difficulty 1-2 green, 3 plain,
+    4-5 magenta; solid for the extremes, outlined for the mild ones; the digit is always printed."""
+    venue = "H" if home else "A"
+    tip = f' title="{escape(title, quote=True)}"' if title else ""
+    return (f'<span class="chip d{level}"{tip}><b>{escape(opponent)}</b>'
+            f'<span class="num">{venue}·{level}</span></span>')
+
+
+def blank_chip(event):
+    return f'<span class="chip blank" title="No match in gameweek {event}"><b>—</b><span class="num">GW{event}</span></span>'
+
+
+def fixture_strip(team_runs, events, short_names):
+    """Chips for each gameweek in `events`: two for a double, a dash for a blank."""
+    by_event = {}
+    for f in team_runs:
+        by_event.setdefault(f["event"], []).append(f)
+    parts = []
+    for event in events:
+        games = by_event.get(event, [])
+        if not games:
+            parts.append(blank_chip(event))
+        for f in games:
+            opp = short_names.get(f["opponent"], "?")
+            parts.append(chip(opp, f["home"], f["difficulty"],
+                              f"GW{event}: {opp} ({'home' if f['home'] else 'away'}), difficulty {f['difficulty']} of 5"))
+    return f'<div class="strip">{"".join(parts)}</div>'
+
+
+# --- Player card --------------------------------------------------------------------------
+PART_LABELS = [("xp5_goals", "Goals"), ("xp5_assists", "Assists"), ("xp5_clean_sheet", "Clean sheets"),
+               ("xp5_defensive", "Defensive contributions"), ("xp5_saves", "Saves"), ("xp5_bonus", "Bonus"),
+               ("xp5_appearance", "Playing time"), ("xp5_conceded", "Goals conceded")]
+
+
+def points_breakdown(p):
+    """Where the expected points come from, as a small bar list (largest first)."""
+    parts = [(label, p[key]) for key, label in PART_LABELS if abs(p.get(key, 0)) >= 0.05]
+    if not parts:
+        return ""
+    top = max(abs(v) for _, v in parts) or 1
+    rows = []
+    for label, value in sorted(parts, key=lambda kv: -kv[1]):
+        width = abs(value) / top * 100
+        cls = "neg" if value < 0 else ""
+        rows.append(f'<div class="bk-row"><span>{label}</span><span class="bk-bar"><i class="{cls}" style="width:{width:.0f}%">'
+                    f'</i></span>{num(signed(value) if value < 0 else f"{value:.1f}")}</div>')
+    return f'<div class="bk">{"".join(rows)}</div>'
+
+
+def recent_form(history, last=6):
+    """Points in the last few gameweeks as tiny bars, plus how many of them the player started."""
+    rows = [h for h in history if h.get("minutes") is not None][-last:]
+    if not rows:
+        return ""
+    peak = max(max(h.get("total_points", 0) for h in rows), 1)
+    bars = []
+    for h in rows:
+        pts = h.get("total_points", 0)
+        height = max(pts, 0) / peak * 100
+        bars.append(f'<span class="fm-col" title="GW{h.get("round")}: {pts} pts, {h.get("minutes", 0)} min">'
+                    f'<i style="height:{height:.0f}%"></i><span class="num">{pts}</span></span>')
+    starts = sum(1 for h in rows if h.get("starts", 0))
+    return (f'<div class="fm"><div class="fm-bars">{"".join(bars)}</div>'
+            f'<div class="fm-note">Started {starts} of the last {len(rows)} gameweeks</div></div>')
+
+
+def player_card(p, photo, badge, strip, headline, headline_label, history=None, window=""):
+    """One player. The summary is what you scan; tapping it opens the detail.
+
+    p: a player row as a dict. headline: the number the list is ranked by (already formatted).
+    """
+    name = escape(p["web_name"])
+    alt = escape(f"{p['first_name']} {p['second_name']}", quote=True)
+    head_cls = "pos" if headline.startswith("+") else ""
+    meta = (f'<img class="badge" src="{escape(badge, quote=True)}" alt="" width="16" height="16">'
+            f'{escape(p["team_short"])} · {escape(p["position"])} · {num(price(p["price"]))}')
+    xp5 = num(f"{p['xp_5']:.1f}")
+    stats = [f"{xp5} pts {escape(window)}", f"{num(pct(p['selected_by_percent']))} owned"]
+    if p.get("set_pieces"):
+        stats.append(f'<span class="duty">{escape(p["set_pieces"])}</span>')
+    flag = availability_flag(p["status"], p.get("chance_of_playing_next_round"))
+
+    detail = []
+    if p.get("news"):
+        detail.append(f'<p class="news">{escape(p["news"])}</p>')
+    detail.append(f'<div class="dt-h">Where the {xp5} expected points {escape(window)} come from</div>')
+    detail.append(points_breakdown(p))
+    per90 = [f"{num(format(p['expected_goals_raw90'], '.2f'))} xG",
+             f"{num(format(p['expected_assists_raw90'], '.2f'))} xA"]
+    if p["position"] == "GKP":
+        per90.append(f"{num(format(p['saves_raw90'], '.1f'))} saves")
+    else:
+        per90.append(f"{num(format(p['defensive_contribution_raw90'], '.1f'))} defensive actions")
+    per90.append(f"from {num(format(p['minutes'], ',.0f'))} min")
+    detail.append('<div class="dt-h">Per 90 minutes this season</div>'
+                  f'<p class="per90">{" · ".join(per90)}</p>')
+    if history:
+        detail.append('<div class="dt-h">Points, last six gameweeks</div>' + recent_form(history))
+    detail.append(price_note(p))
+
+    return (f'<details class="pc"><summary>'
+            f'<img class="pc-photo" src="{escape(photo, quote=True)}" alt="{alt}" width="56" height="72" loading="lazy">'
+            f'<div class="pc-main">'
+            f'<div class="pc-top"><span class="pc-name">{name}</span>{flag}'
+            f'<span class="pc-head {head_cls}" title="{escape(headline_label, quote=True)}">{num(headline)}</span></div>'
+            f'<div class="pc-meta">{meta}<span class="pc-unit">{escape(headline_label)}</span></div>'
+            f'<div class="pc-stats">{" · ".join(stats)}</div>'
+            f'{strip}'
+            f'</div></summary>'
+            f'<div class="pc-detail">{"".join(detail)}</div></details>')
+
+
+def price_note(p):
+    since = p.get("cost_change_start", 0) / 10
+    parts = [f'Price {num(price(p["price"]))}']
+    if since:
+        parts.append(f'{num(signed_price(since))} since the season started')
+    progress = p.get("price_change_percent", 0)
+    if abs(progress) >= 70:
+        direction = "rise" if progress > 0 else "fall"
+        parts.append(f"FPL's price predictor: {num(f'{abs(progress):.0f}%')} of the way to a {direction}")
+    return f'<p class="price">{" · ".join(parts)}</p>'
+
+
+# --- Page furniture -----------------------------------------------------------------------
+def deadline_bar(meta, loaded_at, now=None):
+    """One line: which gameweek, when the deadline is, how long is left, how fresh the data is."""
+    bits = [f'<span class="brand">FPL Moneyball</span>']
+    if meta.get("next_deadline"):
+        deadline = datetime.fromisoformat(meta["next_deadline"].replace("Z", "+00:00"))
+        left = countdown(deadline, now)
+        when = f"{deadline:%a %d %b, %H:%M} UTC"
+        text = f'GW{meta["next_event"]} deadline <b>{num(when)}</b>'
+        if left:
+            text += f' · <b class="left">{num("in " + left)}</b>'
+        bits.append(f'<span>{text}</span>')
+    else:
+        bits.append('<span>Season finished</span>')
+    bits.append(f'<span class="fresh">Data {num(f"{loaded_at:%H:%M}")} UTC · {escape(meta["season"])}</span>')
+    return f'<div class="topbar">{"".join(bits)}</div>'
+
+
+def ticker(rows, events):
+    """Team-by-gameweek fixture grid. rows: [(short name, badge url, average difficulty, strip html)]."""
+    head = "".join(f"<th>{num(f'GW{e}')}</th>" for e in events)
+    body = []
+    for short, badge, avg, cells in rows:
+        body.append(f'<tr><th scope="row"><img class="badge" src="{escape(badge, quote=True)}" alt="" width="18" height="18">'
+                    f'{escape(short)}</th>{cells}<td class="avg">{num(f"{avg:.1f}")}</td></tr>')
+    return (f'<div class="tk-wrap"><table class="tk"><thead><tr><th>Team</th>{head}<th>Avg</th></tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table></div>')
+
+
+def ticker_cells(team_runs, events, short_names):
+    by_event = {}
+    for f in team_runs:
+        by_event.setdefault(f["event"], []).append(f)
+    cells = []
+    for event in events:
+        games = by_event.get(event, [])
+        if not games:
+            cells.append(f'<td>{blank_chip(event)}</td>')
+            continue
+        chips = "".join(chip(short_names.get(f["opponent"], "?"), f["home"], f["difficulty"]) for f in games)
+        cells.append(f'<td><div class="tk-cell">{chips}</div></td>')
+    return "".join(cells)

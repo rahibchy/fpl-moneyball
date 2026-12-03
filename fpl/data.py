@@ -13,7 +13,8 @@ HEADERS = {"User-Agent": "fpl-moneyball (github.com/rahibchy/fpl-moneyball)"}
 # Image CDNs (checked December 2026). A missing photo returns 403, not 404; see resolve_photos.
 PHOTO = "https://resources.premierleague.com/premierleague25/photos/players/110x140/{code}.png"
 PHOTO_LEGACY = "https://resources.premierleague.com/premierleague/photos/players/110x140/p{code}.png"
-BADGE = "https://resources.premierleague.com/premierleague/badges/70/t{code}.png"
+PHOTO_PLACEHOLDER = "https://resources.premierleague.com/premierleague25/photos/players/110x140/placeholder.png"
+BADGE = "https://resources.premierleague.com/premierleague25/badges-alt/{code}.svg"  # FPL's dark-theme set
 SHIRT = "https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_{code}{gk}-110.png"
 
 
@@ -42,9 +43,9 @@ def fetch_histories(player_ids, workers=4):
 
 
 def resolve_photos(codes, workers=8):
-    """{player code: photo URL or None}. Streamlit strips onerror handlers from HTML, so the
-    fallback happens here: the current photo, then the older one, then None (the card shows the
-    club shirt instead)."""
+    """{player code: photo URL}. Streamlit strips onerror handlers from HTML, so the fallback
+    happens here: the current photo, then the older one, then FPL's own placeholder. Call it only
+    for the few players shown as cards: it makes up to two HEAD requests per player."""
     def exists(url):
         try:
             return requests.head(url, headers=HEADERS, timeout=5).status_code == 200
@@ -56,7 +57,7 @@ def resolve_photos(codes, workers=8):
             url = pattern.format(code=code)
             if exists(url):
                 return code, url
-        return code, None
+        return code, PHOTO_PLACEHOLDER
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return dict(pool.map(one, codes))

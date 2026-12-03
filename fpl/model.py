@@ -104,9 +104,18 @@ def fixture_runs(fixtures, teams, first_event, horizon=HORIZON):
     if runs.empty:
         runs["difficulty"] = []
         return runs
-    # Fifths of the fixtures shown: 1 = the easiest 20%, 5 = the hardest 20%
-    runs["difficulty"] = (runs["opp_strength"].rank(pct=True, method="average") * 5).clip(upper=4.999).astype(int) + 1
+    runs["difficulty"] = runs["opp_strength"].map(difficulty)
     return runs.sort_values(["team", "event", "kickoff_time"]).reset_index(drop=True)
+
+
+# Opponent strength is 2.0 for a league-average side on neutral ground (1.0 attack + 1.0 defence).
+# Fixed cut-offs, so a 4 means the same thing every week: 1 = opponent about 20% or more below
+# average, 3 = within about 7% of average, 5 = about 20% or more above.
+DIFFICULTY_CUTS = (1.60, 1.86, 2.14, 2.40)
+
+
+def difficulty(opp_strength):
+    return 1 + sum(opp_strength > cut for cut in DIFFICULTY_CUTS)
 
 
 # --- Players ------------------------------------------------------------------------------

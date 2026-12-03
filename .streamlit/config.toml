@@ -1,14 +1,14 @@
-# Dovetail-style dark theme: near-black canvas, one cornflower-blue accent, Inter type, 8px corners.
+# FPL-inspired dark theme (docs/design-principles.md, R30). White is the interactive colour, so green
+# and magenta stay free to mean "in your favour" and "against you".
 [theme]
 base = "dark"
-primaryColor = "#6798ff"
-backgroundColor = "#0a0a0a"
-secondaryBackgroundColor = "#141414"
+primaryColor = "#ffffff"
+backgroundColor = "#1e0021"
+secondaryBackgroundColor = "#28002b"
 textColor = "#ffffff"
-borderColor = "#1e1e1e"
+borderColor = "#541e5d"
 baseRadius = "8px"
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
-codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&display=swap"
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap"
 
 [client]
 toolbarMode = "viewer"

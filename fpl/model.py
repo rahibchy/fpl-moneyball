@@ -8,7 +8,7 @@ on the page:
    odd matches don't dominate.
 2. Fixtures. For each upcoming match, a team's expected goals for and against come from its own
    strength, the opponent's, and home advantage. Fixture difficulty (1 easiest, 5 hardest) is the
-   opponent's strength at that venue, in fifths of all the fixtures shown.
+   opponent's strength at that venue, on fixed cut-offs (DIFFICULTY_CUTS).
 3. Players. Per-90 rates (xG, xA, defensive contributions, saves, bonus) are pulled towards the
    position average in proportion to how few minutes a player has. Expected minutes come from
    minutes per team match so far, times FPL's chance of playing.
@@ -60,7 +60,10 @@ def team_table(static, fixtures):
     teams = pd.DataFrame(static["teams"])[["id", "code", "name", "short_name"]]
     players = pd.DataFrame(static["elements"])
     fx = pd.DataFrame(fixtures)
-    done = fx[fx["finished"]]
+    # Count matches that have kicked off, not just those FPL has marked finished: player totals update
+    # live, while `finished` can lag a day or two behind the final whistle.
+    started = fx["started"].fillna(False).astype(bool) if "started" in fx else fx["finished"]
+    done = fx[started | fx["finished"]]
     played = pd.concat([done["team_h"], done["team_a"]]).value_counts()
     teams["played"] = teams["id"].map(played).fillna(0).astype(int)
 
@@ -77,13 +80,19 @@ def team_table(static, fixtures):
     return teams
 
 
+def season_started(teams):
+    """False before the first match: there is nothing to project from yet."""
+    return bool(teams["played"].sum() > 0 and teams["xg_for"].mean() > 0 and teams["xg_against"].mean() > 0)
+
+
 # --- Fixtures -----------------------------------------------------------------------------
 def fixture_runs(fixtures, teams, first_event, horizon=HORIZON):
     """One row per team per upcoming fixture in gameweeks first_event .. first_event+horizon-1.
     Doubles give two rows in one gameweek; a blank gives none."""
+    columns = ["team", "event", "opponent", "home", "attack_mult", "goals_against", "shots_mult", "opp_strength",
+               "kickoff_time", "difficulty"]
     if first_event is None:
-        return pd.DataFrame(columns=["team", "event", "opponent", "home", "attack_mult", "goals_against",
-                                     "difficulty", "kickoff_time"])
+        return pd.DataFrame(columns=columns)
     fx = pd.DataFrame(fixtures)
     fx = fx[(~fx["finished"]) & fx["event"].between(first_event, first_event + horizon - 1)]
     t = teams.set_index("id")
@@ -97,13 +106,14 @@ def fixture_runs(fixtures, teams, first_event, horizon=HORIZON):
             goals_against = t.at[team, "xg_against"] * (t.at[opp, "xg_for"] / avg_for) / venue
             # Opponent strength at this venue: how much they create plus how little they allow
             opp_strength = (t.at[opp, "xg_for"] / avg_for) * venue ** -1 + (avg_against / t.at[opp, "xg_against"]) / venue
+            # How much more than usual the opponent will shoot: scales a keeper's expected saves
+            shots_mult = (t.at[opp, "xg_for"] / avg_for) / venue
             rows.append({"team": team, "event": int(f["event"]), "opponent": opp, "home": home,
-                         "attack_mult": attack_mult, "goals_against": goals_against,
+                         "attack_mult": attack_mult, "goals_against": goals_against, "shots_mult": shots_mult,
                          "opp_strength": opp_strength, "kickoff_time": f["kickoff_time"]})
     runs = pd.DataFrame(rows)
     if runs.empty:
-        runs["difficulty"] = []
-        return runs
+        return pd.DataFrame(columns=columns)
     runs["difficulty"] = runs["opp_strength"].map(difficulty)
     return runs.sort_values(["team", "event", "kickoff_time"]).reset_index(drop=True)
 
@@ -115,6 +125,8 @@ DIFFICULTY_CUTS = (1.60, 1.86, 2.14, 2.40)
 
 
 def difficulty(opp_strength):
+    if opp_strength != opp_strength:  # NaN: no data to judge by, so call it average
+        return 3
     return 1 + sum(opp_strength > cut for cut in DIFFICULTY_CUTS)
 
 
@@ -142,12 +154,15 @@ def player_table(static, teams):
     p["team_short"] = p["team"].map(t["short_name"])
     team_games = p["team"].map(t["played"]).clip(lower=1)
 
-    # Per-90 rates, pulled towards the position average by PLAYER_PRIOR_90S of average play
+    # Per-90 rates, pulled towards the position average by PLAYER_PRIOR_90S of average play. The
+    # average comes from regulars (half their team's minutes or more), so it works from gameweek 1.
     nineties = p["minutes"] / 90
+    regulars = p["minutes"] >= 0.5 * team_games * 90
+    if not regulars.any():
+        regulars = p["minutes"] > 0
     for stat in ["expected_goals", "expected_assists", "defensive_contribution", "saves", "bonus"]:
         raw = np.where(nineties > 0, p[stat] / nineties.replace(0, np.nan), 0.0)
         p[f"{stat}_raw90"] = raw
-        regulars = p["minutes"] >= 900
         pos_mean = p[regulars].groupby("position")[stat].sum() / (p[regulars].groupby("position")["minutes"].sum() / 90)
         prior = p["position"].map(pos_mean).fillna(0)
         p[f"{stat}_90"] = (nineties * p[f"{stat}_raw90"] + PLAYER_PRIOR_90S * prior) / (nineties + PLAYER_PRIOR_90S)
@@ -162,7 +177,10 @@ def player_table(static, teams):
     p["mins_per_start"] = np.where(p["starts"] > 0, (p["minutes"] / p["starts"].replace(0, np.nan)).clip(upper=90), 0)
     p["exp_minutes"] = p["available"] * (p["minutes"] / team_games).clip(upper=90)
     p["p_60"] = p["available"] * p["start_share"] * (p["mins_per_start"] / 75).clip(upper=1)
-    p["p_play"] = np.where(p["minutes"] > 0, p["available"] * (p["start_share"] + 0.25).clip(upper=1), 0)
+    # Chance of getting on at all: starts, plus sub appearances estimated from minutes beyond what the
+    # starts account for (about 80 a start, about 25 a sub appearance). A backup keeper gets almost none.
+    sub_share = ((p["minutes"] - p["starts"] * 80).clip(lower=0) / 25 / team_games).clip(upper=0.5)
+    p["p_play"] = p["available"] * (p["start_share"] + sub_share).clip(upper=1)
     p["set_pieces"] = [set_piece_label(r) for r in p.to_dict("records")]
     return p
 
@@ -190,14 +208,22 @@ def poisson_at_least(mean, k):
     return max(0.0, 1 - cdf)
 
 
+def expected_floor(mean, per):
+    """E[floor(X / per)] for X ~ Poisson(mean): FPL scores some stats per block, such as 1 point per
+    3 saves or −1 per 2 goals conceded, so a 0.33 points per save would overstate them."""
+    if mean <= 0:
+        return 0.0
+    total, term = 0.0, math.exp(-mean)
+    for k in range(0, int(mean * 4 + 25)):
+        if k:
+            term *= mean / k
+        total += (k // per) * term
+    return total
+
+
 def expected_conceded_deduction(goals_against):
     """E[floor(X / 2)] for X ~ Poisson(goals_against): FPL takes 1 point per 2 goals conceded."""
-    total, term = 0.0, math.exp(-goals_against)
-    for k in range(0, 15):
-        if k:
-            term *= goals_against / k
-        total += (k // 2) * term
-    return total
+    return expected_floor(goals_against, 2)
 
 
 def fixture_points(player, fixture):
@@ -213,8 +239,9 @@ def fixture_points(player, fixture):
         "goals": share * player["xg_90"] * attack * GOAL_POINTS[pos],
         "assists": share * player["xa_90"] * attack * ASSIST_POINTS,
         "clean_sheet": p60 * math.exp(-ga) * CLEAN_SHEET_POINTS[pos],
-        "conceded": -p60 * expected_conceded_deduction(ga) if pos in ("GKP", "DEF") else 0.0,
-        "saves": share * player["saves_90"] / 3 if pos == "GKP" else 0.0,
+        # Deductions apply whenever the player is on the pitch, so scale by expected minutes
+        "conceded": -share * expected_conceded_deduction(ga) if pos in ("GKP", "DEF") else 0.0,
+        "saves": share * expected_floor(player["saves_90"] * fixture["shots_mult"], 3) if pos == "GKP" else 0.0,
         "bonus": share * player["bonus_90"],
         "defensive": 0.0,
     }

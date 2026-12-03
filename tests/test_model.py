@@ -1,4 +1,5 @@
 """Checks for the expected-points model, on small hand-made data (no network)."""
+import copy
 import math
 
 import pytest
@@ -112,6 +113,55 @@ def test_double_gameweek_beats_blank(league):
     _, _, _, players = model.build(*league, horizon=2)
     fwd = players[players["position"] == "FWD"].set_index("team")
     assert fwd.loc[2, "xp_5"] > fwd.loc[4, "xp_5"]  # team 2 plays three times, team 4 once
+
+
+def test_started_matches_count_as_played(league):
+    """Player totals update live, so a kicked-off match must count even before FPL marks it finished."""
+    static, fixtures = league
+    fixtures = [dict(f) for f in fixtures]
+    for f in fixtures:
+        f["started"] = f["finished"]
+    fixtures[-4]["started"] = True  # GW11: team 1 v team 2 is under way
+    played = model.team_table(static, fixtures).set_index("id")["played"]
+    assert played[1] == 11 and played[2] == 11 and played[3] == 10
+
+
+def test_pre_season_has_no_projections(league):
+    assert model.season_started(model.team_table(*league))
+    static, fixtures = copy.deepcopy(league)
+    for e in static["elements"]:
+        for k in ("minutes", "starts", "defensive_contribution", "saves", "bonus"):
+            e[k] = 0
+        for k in ("expected_goals", "expected_assists", "expected_goals_conceded"):
+            e[k] = "0.0"
+    fixtures = [dict(f, finished=False) for f in fixtures]
+    teams = model.team_table(static, fixtures)
+    assert not model.season_started(teams)
+    assert model.difficulty(float("nan")) == 3  # never shows "easiest" for want of data
+
+
+def test_early_season_prior_is_not_zero(league):
+    """With nobody near 900 minutes (gameweek 3, say), rates must still shrink towards a real average."""
+    static, fixtures = league
+    for e in static["elements"]:
+        e["minutes"] = 270
+    players = model.player_table(static, model.team_table(static, fixtures))
+    fwd = players[players["position"] == "FWD"]
+    assert (fwd["xg_90"] > 0.5 * fwd["expected_goals_raw90"]).all()
+
+
+def test_saves_points_use_whole_blocks_of_three():
+    # 3 saves on average is worth less than 1 point: two saves score nothing
+    assert model.expected_floor(3.0, 3) < 0.75
+    assert model.expected_floor(3.0, 3) == pytest.approx(0.665, abs=0.01)
+    assert model.expected_floor(0, 3) == 0
+
+
+def test_backup_keeper_gets_no_free_appearance_points(league):
+    static, fixtures = league
+    static["elements"].append(element(999, 1, 1, 40, 20, 0, xgc="0.3", saves=1))
+    players = model.player_table(static, model.team_table(static, fixtures)).set_index("id")
+    assert players.loc[999, "p_play"] < 0.1
 
 
 def test_value_is_relative_within_position(league):

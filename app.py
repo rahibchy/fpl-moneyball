@@ -34,7 +34,7 @@ header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
 .topbar .brand {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; color: {TEXT1};
                  letter-spacing: 0.2px; margin-right: auto; }}
 .topbar b {{ color: {TEXT1}; font-weight: 600; }}
-.topbar .left {{ color: {GOOD}; }}
+.topbar .left {{ color: {TEXT1}; }}
 .topbar .fresh {{ color: {TEXT3}; font-size: 13px; }}
 [data-testid="stHeaderActionElements"], h2.sec a {{ display: none !important; }}
 h2.sec {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 24px; line-height: 1.25;
@@ -42,7 +42,10 @@ h2.sec {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-si
 p.sub {{ color: {TEXT2}; font-size: 15px; margin: 0 0 16px; max-width: 760px; }}
 p.note {{ color: {TEXT3}; font-size: 13px; margin: 6px 0 0; }}
 /* Player card */
-details.pc {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; margin: 0 0 10px; max-width: 560px; }}
+details.pc {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; margin: 0 0 10px; max-width: 560px;
+              container-type: inline-size; }}
+@container (max-width: 470px) {{ .pc-unit {{ display: none; }} }}
+.pc-meta {{ white-space: nowrap; }}
 details.pc[open] {{ border-color: {OUTLINE}; }}
 details.pc > summary {{ list-style: none; display: flex; gap: 14px; padding: 14px 16px 14px 12px; cursor: pointer;
                        border-radius: 12px; min-height: 44px; }}
@@ -149,13 +152,19 @@ except requests.RequestException as error:
 
 st.markdown(ui.deadline_bar(meta, loaded_at), unsafe_allow_html=True)
 
-if meta["next_event"] is None:
+if meta["next_event"] is None or runs.empty:
     st.info("The season has finished. Projections return when next season's fixtures are published.")
+    st.stop()
+if not model.season_started(teams):
+    st.info("Projections start after the first gameweek has been played: until then there's no data "
+            "to project from.")
     st.stop()
 
 FIRST = meta["next_event"]
 EVENTS = [e for e in range(FIRST, FIRST + model.HORIZON) if e <= 38]
-WINDOW = f"GW{EVENTS[0]}–{EVENTS[-1]}"
+WINDOW = f"GW{EVENTS[0]}–{EVENTS[-1]}" if len(EVENTS) > 1 else f"GW{FIRST}"
+N_GWS = {1: "the last gameweek", 2: "the next two gameweeks", 3: "the next three gameweeks",
+         4: "the next four gameweeks"}.get(len(EVENTS), "the next five gameweeks")
 short_names = dict(zip(teams["id"], teams["short_name"]))
 team_codes = dict(zip(teams["id"], teams["code"]))
 runs_by_team = {t: g.to_dict("records") for t, g in runs.groupby("team")}
@@ -187,13 +196,20 @@ with transfers:
     in_pos = players[players["position"] == pos]
     lo, hi = float(in_pos["price"].min()), float(in_pos["price"].max())
     with c2:
+        # One remembered budget per position. Streamlit forgets a widget's state when the widget isn't
+        # drawn, so the remembered value lives under a separate key and is copied into the slider.
         state = st.session_state
-        budget_key = f"budget_{pos}"  # one budget per position, so switching positions doesn't clamp it
-        budget = min(max(state.get(budget_key, hi), lo), hi)
-        state[budget_key] = budget
+        saved = f"_budget_{pos}"
+        budget = min(max(state.get(saved, hi), lo), hi)
+        state["budget_slider"] = budget
+
+        def remember_budget(key=saved):
+            state[key] = state["budget_slider"]
+
         min_minutes = state.get("min_minutes", model.MIN_MINUTES_FOR_VALUE)
         with st.popover(f"Up to {ui.price(budget)} · {min_minutes}+ min · filters", width="stretch"):
-            budget = st.slider("Most you can spend (£m)", lo, hi, step=0.1, key=budget_key,
+            budget = st.slider("Most you can spend (£m)", lo, hi, step=0.1, key="budget_slider",
+                               on_change=remember_budget,
                                help="Your bank plus the selling price of the player going out.")
             min_minutes = st.number_input("Minutes played at least", model.MIN_MINUTES_FOR_VALUE, 3420,
                                           min_minutes, step=90, key="min_minutes",
@@ -213,7 +229,7 @@ with transfers:
     else:
         best = shown.iloc[0]
         st.markdown(f'<h2 class="sec">Best value {POSITION_NAMES[pos]}s for {ui.price(budget)} or less</h2>'
-                    f'<p class="sub">Ranked by expected points over the next five gameweeks ({WINDOW}) above what '
+                    f'<p class="sub">Ranked by expected points over {N_GWS} ({WINDOW}) above what '
                     f'a {POSITION_NAMES[pos]} at that price usually gets. Top pick: {ui.escape(best["web_name"])}, '
                     f'{ui.signed(best["value"])} points above the line. Tap a card to see why.</p>',
                     unsafe_allow_html=True)

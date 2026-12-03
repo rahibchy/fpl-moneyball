@@ -34,7 +34,7 @@ A live dashboard for Fantasy Premier League managers. It answers the three quest
    - goals (10 GKP, 6 DEF, 5 MID, 4 FWD) and assists (3);
    - clean sheets and goals conceded, from a Poisson model of goals against;
    - defensive contribution points (2 points for 10 defensive actions as a defender, 12 as a midfielder or forward);
-   - saves and bonus.
+   - saves (1 point per 3, scaled by how much the opponent attacks) and bonus.
 6. **Value score.** A player's expected points over the next five gameweeks, minus what a straight line fitted to price predicts for that position. +8 means eight more expected points than a typical player at that price and position.
 
 The model is in [`fpl/model.py`](fpl/model.py), with tests in [`tests/`](tests). The design decisions, sources and measured colour contrasts are in [`docs/design-principles.md`](docs/design-principles.md).
@@ -88,7 +88,8 @@ docs/dashboard.png         screenshot used in this README
 - **Expected minutes use season totals.** Players back from injury, and new signings, can be under-rated. Check "Started X of the last 6" on the card.
 - **Injured players stay at their flag for all five gameweeks.** A player flagged 0% scores nothing for all five, even if due back sooner.
 - **Defensive contributions use a Poisson estimate.** The chance of reaching the threshold comes from the player's season rate, not the player's match-by-match record.
-- **Cards and own goals aren't modelled.**
+- **Players who moved between Premier League clubs this season count towards their new club's numbers.** The stats they built at their old club are included, which slightly skews both teams' strength. This matters most after the January window.
+- **Some scoring isn't modelled:** cards, own goals, penalty saves and penalty misses.
 - **The FPL API is public but undocumented.** It can change or rate-limit without notice.
 
 Unofficial fan project, not affiliated with or endorsed by the Premier League or Fantasy Premier League. Player photos, club badges and data belong to their owners. Images load from the official sources and aren't stored in this repository.

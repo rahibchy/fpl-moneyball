@@ -176,3 +176,21 @@ def test_attackers_and_defenders_get_their_own_difficulty(league):
     assert set(runs["att_difficulty"]) | set(runs["def_difficulty"]) <= {1, 2, 3, 4, 5}
     assert model.attack_difficulty(1.0) == 3 and model.attack_difficulty(1.3) == 1 and model.attack_difficulty(0.7) == 5
     assert model.defence_difficulty(1.0) == 3 and model.defence_difficulty(0.7) == 1 and model.defence_difficulty(1.3) == 5
+
+
+def test_simulated_points_average_to_the_projection(league):
+    _, _, runs, players = model.build(*league, horizon=1)
+    by_team = {t: g.to_dict("records") for t, g in runs.groupby("team")}
+    for p in players[players["minutes"] > 0].to_dict("records"):
+        games = by_team.get(p["team"], [])
+        sims = model.simulate_points(p, games, n=40000, seed=1)
+        assert abs(sims.mean() - p["xp_next"]) < 0.15, p["web_name"]
+        assert 0 <= model.haul_chance(p, games, n=4000) <= 1
+
+
+def test_no_game_no_haul_and_a_double_raises_the_ceiling(league):
+    _, _, runs, players = model.build(*league, horizon=1)
+    p = players.sort_values("xp_next").iloc[-1].to_dict()
+    games = runs[runs["team"] == p["team"]].to_dict("records")
+    assert model.haul_chance(p, []) == 0
+    assert model.haul_chance(p, games * 2, at_least=6) > model.haul_chance(p, games, at_least=6)

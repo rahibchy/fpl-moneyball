@@ -10,6 +10,14 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
 
 ![Insights: value map, differentials, finishing, the market and team strength](docs/insights.png)
 
+![How good is the model? Its track record, replayed from GW1](docs/track-record.png)
+
+![Your season: overall rank, and your line-ups against the model's from the same squads](docs/your-season.png)
+
+![Captain: haul chances, widely owned picks and differentials](docs/captain.png)
+
+![Season planner: chips left and the best Triple Captain and Bench Boost weeks](docs/season-planner.png)
+
 ![All players: search, filters, and fixtures coloured by difficulty](docs/all-players.png)
 
 ![Compare: up to three players side by side](docs/compare.png)
@@ -117,6 +125,10 @@ docs/my-team.png
 docs/insights.png
 docs/all-players.png
 docs/compare.png
+docs/track-record.png
+docs/your-season.png
+docs/captain.png
+docs/season-planner.png
 ```
 
 ## Version history

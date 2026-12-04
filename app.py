@@ -319,6 +319,17 @@ def track_record(stamp):
             backtest.live_frame(lives))
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def haul_chances(stamp, ids, event):
+    """{player id: chance of 10+ points in the gameweek}, simulated from the model's own pieces
+    (model.simulate_points). stamp (the data time) refreshes it with the data."""
+    _, _, runs_now, players_now, _ = load()
+    games = runs_now[runs_now["event"] == event]
+    by_team = {t: g.to_dict("records") for t, g in games.groupby("team")}
+    rows = players_now.set_index("id")
+    return {i: model.haul_chance(rows.loc[i].to_dict(), by_team.get(rows.loc[i, "team"], []), seed=i) for i in ids}
+
+
 @st.cache_data(ttl=600, show_spinner="Loading your season...")
 def team_season(team_id, events):
     return data.fetch_team_picks(team_id, list(events))
@@ -455,6 +466,7 @@ def shirt(p):
 
 
 TRANSFER_SORTS = {"xp_5": "Expected pts", "value": "Value"}
+DIFFERENTIAL = 10  # % ownership below which a captain counts as a differential (the common FPL usage)
 DIFFICULTY_SIDES = {"difficulty": "Everyone", "att_difficulty": "Attackers", "def_difficulty": "Defenders"}
 
 with transfers:
@@ -947,22 +959,68 @@ with insights:
 
 # --- 5. CAPTAIN --------------------------------------------------------------------------
 with captain:
-    picks = players[(players["available"] >= 0.75) & (players["minutes"] >= model.MIN_MINUTES_FOR_VALUE)]
-    picks = picks.sort_values("xp_next", ascending=False).head(6)
+    pool = players[(players["available"] >= 0.75) & (players["minutes"] >= model.MIN_MINUTES_FOR_VALUE)]
+    pool = pool.sort_values("xp_next", ascending=False).reset_index(drop=True)
+    top = pool.head(1)
+    # The rest split by ownership: a widely owned captain protects your rank (most rivals have him too); a
+    # rarely owned one is how you gain on them, and the risk if he blanks is yours alone
+    rest = pool.iloc[1:]
+    owned = pd.to_numeric(rest["selected_by_percent"], errors="coerce").fillna(0)
+    safe, diffs = rest[owned >= DIFFERENTIAL].head(4), rest[owned < DIFFERENTIAL].head(4)
+    shown_ids = tuple(int(i) for i in pd.concat([top, safe, diffs])["id"])
+    hauls = haul_chances(loaded_at, shown_ids, FIRST) if shown_ids else {}
     doubles = runs[runs["event"] == FIRST].groupby("team").size()
     st.markdown(f'<h2 class="sec">Captain picks for GW{FIRST}</h2>', unsafe_allow_html=True,
-                help=f"Most expected points in GW{FIRST} alone, among players at least 75% likely to play. Your "
-                     "captain scores double, so a widely owned pick protects your rank and a rarely owned one can "
-                     "gain on your rivals.")
-    st.markdown(f'<p class="sub">Most expected points in GW{FIRST}, fit players only. Tap a card to see why.</p>',
-                unsafe_allow_html=True)
+                help=f"Most expected points in GW{FIRST} alone, among players at least 75% likely to play. The "
+                     "chance of 10+ points (20+ with the armband) comes from 20,000 simulated matches built from the "
+                     "same pieces as the projection: minutes, goals and assists as random draws around the expected "
+                     "numbers, clean sheets, saves, defensive contributions and bonus. Checked against the replay "
+                     "of GW2–13: of each week's 40 highest projections it expected 9% to reach 10 points, and 8% "
+                     "did. The highest chances ran high, so read them as a ranking of ceilings more than exact odds.")
+    st.markdown(f'<p class="sub">Most expected points in GW{FIRST}, fit players only, with each one\'s chance of a '
+                'haul. Widely owned picks protect your rank; rarely owned ones can gain on it. Tap a name for '
+                'the player card.</p>', unsafe_allow_html=True)
     if (doubles > 1).any():
         names = ", ".join(short_names[t] for t in doubles[doubles > 1].index)
         st.markdown(f'<p class="sub">Double gameweek for {ui.escape(names)}.</p>', unsafe_allow_html=True)
-    half = (len(picks) + 1) // 2
-    for col, part in zip(st.columns(2, gap="medium"), (picks.iloc[:half], picks.iloc[half:])):
-        with col:
-            cards(part, lambda r: f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}")
+    if top.empty:
+        st.info("No fit player has enough minutes yet to suggest a captain.")
+    else:
+        ties = tie_rule()
+        best = float(top.iloc[0]["xp_next"])
+
+        def haul_note(r):
+            return f'{hauls.get(int(r["id"]), 0):.0%} chance of 10+ · {float(r["selected_by_percent"]):.0f}% owned'
+
+        left, right = st.columns([10, 11], gap="large")
+        with left:
+            st.markdown('<h3 class="kick" style="margin-top:4px">Top pick</h3>', unsafe_allow_html=True)
+            p = top.iloc[0]
+            st.markdown(f'<p class="note" style="margin:0 0 8px"><b>{hauls.get(int(p["id"]), 0):.0%}</b> chance of '
+                        f'10+ points (20+ as captain). Owned by <b>{float(p["selected_by_percent"]):.0f}%</b> of '
+                        'managers.</p>', unsafe_allow_html=True)
+            cards(top, lambda r: f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}", expanded=True)
+        with right:
+            groups = [(f"Widely owned ({DIFFERENTIAL}%+)", safe, "Safe for your rank: most rivals have them."),
+                      (f"Differentials (under {DIFFERENTIAL}%)", diffs, "A haul here gains on nearly everyone.")]
+            small = mini_cards([r for _, g, _ in groups for r in g.to_dict("records")])
+            if any(best - float(x) < ties["week"] for _, g, _ in groups for x in g["xp_next"]):
+                st.markdown(f'<p class="note" style="margin:4px 0 6px"><b>=</b> level with the top pick: within '
+                            f'{ties["week"]:.0f} pts in one gameweek. In the model\'s replay of this season, pairs '
+                            f'that close finished in the projected order only {ties["week_acc"]:.0%} of the time.</p>',
+                            unsafe_allow_html=True)
+            for title, group, how in groups:
+                st.markdown(f'<h3 class="kick" style="margin-top:4px">{title}</h3><p class="note" style="margin:0 0 6px">'
+                            f'{how}</p>', unsafe_allow_html=True)
+                if group.empty:
+                    st.markdown('<p class="note">None fit with enough minutes.</p>', unsafe_allow_html=True)
+                    continue
+                rows = [ui.rank_row(int(i) + 1, r, shirt(r), f"{r['xp_next']:.1f}", f"pts GW{FIRST}",
+                                    ui.run_chips(runs_by_team.get(r["team"], []), [FIRST], short_names), small[r["id"]],
+                                    note=haul_note(r), level=best - float(r["xp_next"]) < ties["week"])
+                        for i, r in zip(group.index, group.to_dict("records"))]
+                st.markdown(f'<div class="rk-list" style="margin-bottom:14px">{"".join(rows)}</div>',
+                            unsafe_allow_html=True)
 
 # --- 6. FIXTURES -------------------------------------------------------------------------
 with fixtures_tab:

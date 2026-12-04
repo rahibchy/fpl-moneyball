@@ -319,16 +319,20 @@ def compare_table(rows, photos, colors, stats):
     body = []
     for label, key, fmt, higher in stats:
         values = [r.get(key) for r in rows]
-        real = [v for v in values if isinstance(v, (int, float)) and v == v]
+        real = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v]
         best = worst = None
-        if higher is not None and len(real) > 1 and len(set(real)) > 1:
-            best, worst = (max(real), min(real)) if higher else (min(real), max(real))
+        if higher is not None and len(real) > 1:
+            hi, lo = max(real), min(real)
+            best, worst = (fmt(hi), fmt(lo)) if higher else (fmt(lo), fmt(hi))
+            if best == worst:  # equal as shown: no winner
+                best = worst = None
         cells = []
         for v in values:
-            text = num(fmt(v)) if isinstance(v, (int, float)) and v == v else escape(str(v or "–"))
-            if best is not None and v == best:
+            ranked = v in real
+            text = num(fmt(v)) if ranked else escape(str(v if v is not None and v == v else "–"))
+            if ranked and best is not None and fmt(v) == best:
                 cells.append(f'<td class="up">{text}<i class="cue" title="Best">▲</i></td>')
-            elif worst is not None and v == worst:
+            elif ranked and worst is not None and fmt(v) == worst:
                 cells.append(f'<td class="down">{text}<i class="cue" title="Worst">▼</i></td>')
             else:
                 cells.append(f'<td>{text}</td>')

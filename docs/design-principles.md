@@ -53,7 +53,7 @@ Text on coloured fills is `#1e0021`: 14.53 on green, 5.52 on red, 10.30 on amber
 
 ### Fixture difficulty (FDR) scale
 
-FPL's live scale [1] (`#375523`, `#01fc7a`, `#e7e7e7`, `#ff1b54`, `#80072d`) fails colour-blind users: under simulated deuteranopia [27] **FDR 1 and 5 become indistinguishable (ΔE00 3.2)**, and FDR 4's text drops to 3.05:1 under protanopia. The proposal uses green–magenta, the pair colour-universal-design guidance recommends instead of red–green [26]: hue gives direction, form gives strength (solid = extreme, outlined = mild, plain text = neutral), and the digit is always printed.
+*(Original reasoning, kept for the record: the scale now uses red, see the revision note at the top of this section.)* FPL's live scale [1] (`#375523`, `#01fc7a`, `#e7e7e7`, `#ff1b54`, `#80072d`) fails colour-blind users: under simulated deuteranopia [27] **FDR 1 and 5 become indistinguishable (ΔE00 3.2)**, and FDR 4's text drops to 3.05:1 under protanopia. The proposal uses green–magenta, the pair colour-universal-design guidance recommends instead of red–green [26]: hue gives direction, form gives strength (solid = extreme, outlined = mild, plain text = neutral), and the digit is always printed.
 
 | FDR | Treatment | Fill (on raised) | Border | Text | Text contrast | Boundary vs raised | Ratings this season [2] |
 |---|---|---|---|---|---|---|---|
@@ -81,7 +81,7 @@ Weak pairs: 3 vs 4 (deuteranopia, greyscale) and 2 vs 3 (greyscale). Both are ca
 - **R17. Missing photos, decided in Python.** `st.html` strips JS [31], so FPL's `onError` fallback cannot run, and stacked CSS backgrounds would show the placeholder through the transparent cut-out. Do what FPL's own code does: use `…/110x140/placeholder.png` when `code` is missing or `has_temporary_code` is true (optionally a cached HEAD check for 404s). Photo: `…/premierleague25/photos/players/110x140/{code}.png`; badge: `…/premierleague25/badges-alt/{team_code}.svg`, the variant FPL uses on its dark theme. `app.py` currently drops `code` and `team_code`.
 - **R18. Same number, same place, every card,** right-aligned in tabular figures, so values line up down the ranked list and compare by position [11].
 - **R19. Cut repeats.** The `#1` rank (list order is the rank; use `<ol>`), "xGI above price trend" on every card (the heading says it once), the "NEXT" line (the strip shows it), the full team name (badge + code).
-- **R20. Availability, FPL-style.** Status `d`: amber ⚑ + percentage. `i`, `s`, `n`: "Out" in `unfavourable-text` `#ff8fbd`. `u` (left the club): hidden by default. News text in the detail view.
+- **R20. Availability, FPL-style.** Status `d`: amber ⚑ + percentage. `i`, `s`, `n`: "Out" in `unfavourable-text` `#ff6b6b`. `u` (left the club): hidden by default. News text in the detail view.
 
 ```
  343 px phone (full width − 2×16) … 560 px max

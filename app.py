@@ -77,7 +77,7 @@ details.pc > summary:hover {{ background: #3e0544; }}
 /* Small player card behind a name (pitch tiles, transfers): a sheet pinned to the bottom of the screen */
 details.pop {{ display: inline-block; }}
 /* Each pitch row is its own stacking layer, so lift the row whose card is open above the others */
-.pitch-row:has(details.pop[open]), .bench:has(details.pop[open]) {{ z-index: 1000; }}
+.pitch-row:has(details.pop[open]) {{ z-index: 1000; }}
 details.pop > summary {{ list-style: none; cursor: pointer; }}
 details.pop > summary::-webkit-details-marker {{ display: none; }}
 details.pop[open] > summary .pt-name {{ box-shadow: inset 0 0 0 2px {TEXT1}; }}
@@ -181,8 +181,9 @@ div[data-testid="stTabs"] button[role="tab"][aria-selected="false"] p {{ color: 
       background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; }}
 .tr-p {{ display: flex; gap: 8px; align-items: center; min-width: 0; }}
 .tr-p > div {{ min-width: 0; }}
-.tr-p img {{ height: 40px; width: auto; flex: none; }}
-.tr-p b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; line-height: 20px;
+.tr-p > img {{ height: 40px; width: auto; flex: none; }}
+.tr details.pop {{ display: block; }}
+.tr-p > div > b, .tr-p > div > details.pop > summary > b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; line-height: 20px;
           color: {TEXT1}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .tr-label {{ display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: {TEXT3}; }}
 .tr-meta {{ display: block; font-size: 12px; line-height: 16px; color: {TEXT2}; }}
@@ -306,7 +307,13 @@ def mini_cards(rows):
             for r in rows}
 
 
-@st.dialog("Player card", width="small")
+def card_closed():
+    """Closing a player card gives the table a new key, which clears the clicked name, so clicking the
+    same name again opens the card again. Ticked rows are carried over (see the table)."""
+    st.session_state["ap_card_gen"] = st.session_state.get("ap_card_gen", 0) + 1
+
+
+@st.dialog("Player card", width="small", on_dismiss=card_closed)
 def player_dialog(player_id):
     """The full player card, opened from a name in All players, Compare or My team."""
     cards(all_players[all_players["id"] == player_id], lambda r: f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}",
@@ -672,7 +679,7 @@ def fixture_cells(team):
     for e in EVENTS:
         games = [f for f in runs_by_team.get(team, []) if f["event"] == e]
         label = " + ".join(f"{short_names[f['opponent']]} {'H' if f['home'] else 'A'}·{f['difficulty']}" for f in games)
-        out.append((label or "–", round(np.mean([f["difficulty"] for f in games])) if games else None))
+        out.append((label or "–", int(np.mean([f["difficulty"] for f in games]) + 0.5) if games else None))
     return out
 
 
@@ -807,15 +814,19 @@ with everyone:
                        *gw_cols, "total_points", "form", "xgi_90_raw", "selected_by_percent", "status_text",
                        "minutes", "set_pieces"]]
         styled = (shown.style
+                  .map(lambda _: f"color: {TEXT1}; font-weight: 600", subset=["web_name"])  # names are clickable
                   .map(value_css, subset=["value"])
                   .map(status_css, subset=["status_text"])
                   .apply(lambda _: diffs.map(difficulty_css), axis=None, subset=gw_cols))
         gw_max = float(max((max(v) for v in pool["xp_gws"] if len(v)), default=1.0))
         # A new key whenever the filters change, so a ticked row never points at a different player
         stamp = hashlib.md5(repr((sorted(filters.items()), ap_sort, loaded_at)).encode()).hexdigest()[:10]
+        kept = st.session_state.get("_ap_ticked", (None, []))
         event = st.dataframe(
             styled, hide_index=True, height=min(600, 40 * (len(table) + 1) + 3), row_height=40,
-            key=f"ap_table_{stamp}", on_select="rerun", selection_mode=["multi-row", "single-cell"],
+            key=f"ap_table_{stamp}_{st.session_state.get('ap_card_gen', 0)}", on_select="rerun",
+            selection_mode=["multi-row", "single-cell"],
+            selection_default={"selection": {"rows": kept[1] if kept[0] == stamp else []}},
             column_config={
                 "shirt": st.column_config.ImageColumn("", width=40),
                 "web_name": st.column_config.TextColumn("Player", pinned=True, help="Click a name for the player card"),
@@ -831,7 +842,7 @@ with everyone:
                 "xp_5": st.column_config.ProgressColumn(f"Pts {WINDOW}", format="%.1f", min_value=0,
                                                         max_value=float(pool["xp_5"].max()), color=charts.TEXT2),
                 "xp_next": st.column_config.NumberColumn(f"Pts GW{FIRST}", format="%.1f"),
-                **{c: st.column_config.TextColumn(c, width="small",
+                **{c: st.column_config.TextColumn(c,
                                                   help="Opponent, H home or A away, and difficulty from 1 (easy, green) to 5 (hard, red)")
                    for c in gw_cols},
                 "total_points": st.column_config.NumberColumn("Season pts", format="%d"),
@@ -853,6 +864,7 @@ with everyone:
             if card_key:
                 player_dialog(int(table.at[clicked[0][0], "id"]))
         ticked = [i for i in event.selection.rows if 0 <= i < len(table)]
+        st.session_state["_ap_ticked"] = (stamp, ticked)  # same filters: keep the ticks when the key changes
         ids = table.loc[ticked, "id"].tolist()
         if ids:
             label = ("Open in Compare" if len(ids) == 1 else f"Compare these {len(ids)}" if len(ids) <= 3

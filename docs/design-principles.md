@@ -19,9 +19,11 @@ Brief for redesigning `app.py`, 4 December 2026. Each rule names the element it 
 
 ## 2. Colour
 
+> **Revision, 4 December 2026: "against you" is now red, not magenta.** Users read the magenta `#ff2882` as a brand colour rather than as "bad", so the green/magenta pairing wasn't intuitive. The unfavourable colour is now red `#ff3b3b` (fills, borders) with `#ff6b6b` for small text. Red against the bright green still separates for colour-blind users because the two differ in lightness as well as hue: ΔE00 18.3 under deuteranopia (magenta was 20.9) and 20.5 on the dataviz validator's OKLab scale. Red text is also further from neutral text (27.6, was 6.9). Shape and printed digits (R13) still carry every fixture chip. The tables below have been updated. The paragraph under this note keeps the original magenta reasoning for the record.
+
 Live FPL tokens [1]: purple `#37003c`, green `#00ff87`, cyan `#05f0ff`, lilac `#953bff`, and a purple neutral ramp `#faf9fa`…`#1e0021`. The often-cited `#00ff85`/`#04f5ff` are near-identical older values. **FPL has no magenta token**: `#ff2882` appears only in gradients, and the older `#e90052` measures **4.26:1** on the background (fails text contrast), so use `#ff2882` (5.46:1). FPL's dark theme uses **white for interactive controls and lilac for focus**; this brief follows it.
 
-- **R11. One colour, one meaning,** stated once in the method note: green = in your favour, magenta = against you, amber = doubt, cyan = the price line, lilac = focus, white fill = interactive/selected (white *text* is just content). No team colours (20 clubs = 20 extra hues). Negative value scores are `text-2` with a true minus, not magenta: below-line players are context, not a warning.
+- **R11. One colour, one meaning,** stated once in the method note: green = in your favour, red = against you, amber = doubt, cyan = the price line, lilac = focus, white fill = interactive/selected (white *text* is just content). No team colours (20 clubs = 20 extra hues). Value scores are green above the price line and red below it, with plain text within half a point of it (no real difference), and always signed. The Compare table follows the FIFA convention: on each row the best value is green with ▲ and the worst red with ▼; the arrow means the colour is never the only cue. Player identity colours in Compare (blue `#2f7de1`, gold `#d6a300`, violet `#c89cff`) avoid green and red so they never read as better or worse (validator: worst colour-blind ΔE 13.3, normal vision 21.7).
 - **R12. Theme `primaryColor` is white, not green.** It tints every slider, chip, toggle and primary button [31]; green would make "selected filter" look like "good value". Check slider thumbs, segmented-control selection and primary-button text with white as primary, and override with CSS where they fail.
 - **R13. Never colour alone** [5]: signed values (+5.3, −0.4), digits in FDR chips, "75%" or "Out" on flags.
 - **R14. Luminance for text, hue for categories** [13]; grey for context, brightness for the highlight [25, 33]. `#87668a` is for borders and context dots, never text. Any continuous scale (e.g. an xGI/90 column) uses cividis, which reads the same with red–green CVD [28]; diverging scales keep a neutral middle and two hues [25, 29].
@@ -42,12 +44,12 @@ Live FPL tokens [1]: purple `#37003c`, green `#00ff87`, cyan `#05f0ff`, lilac `#
 | interactive | `#ffffff` fill, `#37003c` text | Selected control, primary button | 19.50 | text on fill 17.11 |
 | focus | `#b47aff` | Keyboard focus ring | 6.65 | 5.84 |
 | favourable | `#00ff87` | Positive value score, easy fixture | 14.53 | 12.75 |
-| unfavourable | `#ff2882` | Hard fixture, player out (fills, borders, ≥18.5 px bold text) | 5.46 | 4.79 |
-| unfavourable-text | `#ff8fbd` | The same meaning in small text | 9.21 | 8.08 |
+| unfavourable | `#ff3b3b` | Hard fixture, player out, worse in Compare (fills, borders, ≥18.5 px bold text) | 5.52 | 4.84 |
+| unfavourable-text | `#ff6b6b` | The same meaning in small text | 7.03 | 6.16 |
 | doubt | `#ffab1b` | Chance of playing 25–75% (FPL's 50% colour) | 10.30 | 9.04 |
 | reference | `#05f0ff` | Zero line of the value chart ("what the price predicts") | 13.85 | 12.15 |
 
-Text on coloured fills is `#1e0021`: 14.53 on green, 5.46 on magenta, 10.30 on amber. Surfaces are near-identical in luminance to the background (as on FPL), so cards get a 1 px `border` hairline plus spacing.
+Text on coloured fills is `#1e0021`: 14.53 on green, 5.52 on red, 10.30 on amber. Surfaces are near-identical in luminance to the background (as on FPL), so cards get a 1 px `border` hairline plus spacing.
 
 ### Fixture difficulty (FDR) scale
 
@@ -58,20 +60,20 @@ FPL's live scale [1] (`#375523`, `#01fc7a`, `#e7e7e7`, `#ff1b54`, `#80072d`) fai
 | 1 | Solid green | `#00ff87` | – | `#1e0021` | 14.53 | 12.75 | 0 of 760 |
 | 2 | Outlined green | `#2e2948` (16% green tint) | 2 px `#00ff87` | `#00ff87` | 10.25 | 12.75 | 209 |
 | 3 | Plain text, no box | – | – | `#d7ccd8` | 11.01 | n/a | 323 |
-| 4 | Outlined magenta | `#570647` (16% tint) | 2 px `#ff2882` | `#ff8fbd` | 6.51 | 4.79 | 190 |
-| 5 | Solid magenta | `#ff2882` | – | `#1e0021` | 5.46 | 4.79 | 38 |
+| 4 | Outlined red | `#560f28` (25% tint) | 2 px `#ff3b3b` | `#ff6b6b` | 5.06 | 4.84 | 190 |
+| 5 | Solid red | `#ff3b3b` | – | `#1e0021` | 5.52 | 4.84 | 38 |
 
 On bg, surface and raised alike, chip text is ≥5.46:1 (solid FDR 5) and ≥6.51:1 on tinted chips; chip boundaries are ≥4.79:1. **Colour-blind check** (Machado 2009, severity 1.0; ΔE00 between the colours that identify each chip):
 
-| Vision | Green vs magenta | Green vs neutral text | Neutral text vs FDR 4 text |
+| Vision | Green vs red | Green vs neutral text | Neutral text vs FDR 4 text |
 |---|---|---|---|
-| Typical | 95.9 | 36.9 | 21.2 |
-| Deuteranopia | 20.9 | 26.3 | **6.9** |
-| Protanopia | 52.1 | 32.5 | 12.4 |
-| Tritanopia | 81.2 | 44.1 | 22.8 |
-| Greyscale | 24.2 | 3.5 | 7.5 |
+| Typical | 84.6 | 36.9 | 29.2 |
+| Deuteranopia | 18.3 | 26.3 | 27.6 |
+| Protanopia | 36.9 | 32.5 | 27.7 |
+| Tritanopia | 78.9 | 44.1 | 30.8 |
+| Greyscale | 23.8 | 3.5 | 14.2 |
 
-Weak pairs: 3 vs 4 (deuteranopia, greyscale) and 2 vs 3 (greyscale). Both are carried by form (2 and 4 have a box, 3 has none) and the digit. 1 vs 2 differ by solid vs outline (10.25:1 fill-to-tint); FDR 1 has not been used once this season. **`st.dataframe` cannot draw borders** [31], so table cells use a fill-only fallback `#00ff87` / `#8fe8b6` / none / `#ff8fbd` / `#ff2882` with dark text (≥5.46:1); weakest pair 2 vs 4 under deuteranopia (ΔE00 12.0).
+Weak pairs: 3 vs 4 (deuteranopia, greyscale) and 2 vs 3 (greyscale). Both are carried by form (2 and 4 have a box, 3 has none) and the digit. 1 vs 2 differ by solid vs outline (10.25:1 fill-to-tint); FDR 1 has not been used once this season. **`st.dataframe` cannot draw borders** [31], so table cells use a fill-only fallback `#00ff87` / `#8fe8b6` / none / `#ff8a8a` / `#ff3b3b` with dark text (≥5.52:1), and print the digit in the cell ("BRE A·4") as the chips do. Weakest pair: 2 vs 4 under deuteranopia (ΔE00 9.6), carried by the digit.
 
 ## 3. Player cards
 

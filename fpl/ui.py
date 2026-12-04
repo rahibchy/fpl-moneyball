@@ -5,7 +5,7 @@ docs/design-principles.md):
 - Every name goes through escape(); numbers sit in .num spans (tabular figures, never wrapping).
 - The output has no blank lines and no deep indentation. Streamlit renders it through Markdown,
   where a blank line or a 4-space indent would turn the rest of the block into a code block.
-- One colour, one meaning: green = in your favour, magenta = against you, amber = doubt.
+- One colour, one meaning: green = in your favour, red = against you, amber = doubt.
 """
 from datetime import datetime, timezone
 from html import escape
@@ -70,7 +70,7 @@ def availability_flag(status, chance):
 # --- Fixtures -----------------------------------------------------------------------------
 def chip(opponent, home, level, title=""):
     """One fixture: opponent code over venue and difficulty. Difficulty 1-2 green, 3 plain,
-    4-5 magenta; solid for the extremes, outlined for the mild ones; the digit is always printed."""
+    4-5 red; solid for the extremes, outlined for the mild ones; the digit is always printed."""
     venue = "H" if home else "A"
     tip = f' title="{escape(title, quote=True)}"' if title else ""
     return (f'<span class="chip d{level}"{tip}><b>{escape(opponent)}</b>'
@@ -136,7 +136,8 @@ def recent_form(history, last=6):
             f'<div class="fm-note">Started {starts} of the last {len(rows)} gameweeks</div></div>')
 
 
-def player_card(p, photo, badge, strip, headline, headline_label, history=None, window=""):
+def player_card(p, photo, badge, strip, headline, headline_label, history=None, window="", expanded=False,
+                compact=False):
     """One player. The summary is what you scan; tapping it opens the detail.
 
     p: a player row as a dict. headline: the number the list is ranked by (already formatted).
@@ -170,16 +171,28 @@ def player_card(p, photo, badge, strip, headline, headline_label, history=None, 
         detail.append('<div class="dt-h">Points, last six gameweeks</div>' + recent_form(history))
     detail.append(price_note(p))
 
-    return (f'<details class="pc"><summary>'
-            f'<img class="pc-photo" src="{escape(photo, quote=True)}" alt="{alt}" width="56" height="72" loading="lazy">'
-            f'<div class="pc-main">'
-            f'<div class="pc-top"><span class="pc-name">{name}</span>{flag}'
-            f'<span class="pc-head {head_cls}" title="{escape(headline_label, quote=True)}">{num(headline)}</span></div>'
-            f'<div class="pc-meta">{meta}<span class="pc-unit">{escape(headline_label)}</span></div>'
-            f'<div class="pc-stats">{" · ".join(stats)}</div>'
-            f'{strip}'
-            f'</div></summary>'
+    summary = (f'<img class="pc-photo" src="{escape(photo, quote=True)}" alt="{alt}" width="56" height="72" loading="lazy">'
+               f'<div class="pc-main">'
+               f'<div class="pc-top"><span class="pc-name">{name}</span>{flag}'
+               f'<span class="pc-head {head_cls}" title="{escape(headline_label, quote=True)}">{num(headline)}</span></div>'
+               f'<div class="pc-meta">{meta}<span class="pc-unit">{escape(headline_label)}</span></div>'
+               f'<div class="pc-stats">{" · ".join(stats)}</div>'
+               f'{strip}'
+               f'</div>')
+    if compact:  # the small card behind a name: the summary and any news, no detail
+        news = f'<p class="news">{escape(p["news"])}</p>' if p.get("news") else ""
+        return f'<div class="pc-mini"><div class="pc-sum">{summary}</div>{news}</div>'
+    if expanded:  # already open, e.g. in a dialog (Streamlit drops the details "open" attribute)
+        return f'<div class="pc-mini"><div class="pc-sum">{summary}</div><div class="pc-detail">{"".join(detail)}</div></div>'
+    return (f'<details class="pc"><summary>{summary}</summary>'
             f'<div class="pc-detail">{"".join(detail)}</div></details>')
+
+
+def pop(trigger, card, group="cards"):
+    """Make trigger HTML open a small card. Only one card per group is open at a time (the details
+    'name' attribute); tapping the trigger again closes it."""
+    return (f'<details class="pop" name="{escape(group, quote=True)}"><summary>{trigger}</summary>'
+            f'<div class="pop-card">{card}<p class="pop-close">Tap the player again to close</p></div></details>')
 
 
 def price_note(p):
@@ -274,15 +287,19 @@ def mini_fixtures(team_runs, event, short_names):
                    f'({"H" if f["home"] else "A"})</span>' for f in games)
 
 
-def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, window):
-    """Sell X, buy Y, with the expected gain over the window and the money left."""
+def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, window, cards=(None, None)):
+    """Sell X, buy Y, with the expected gain over the window and the money left. cards: optional small
+    player cards (HTML) that open when a name is tapped."""
+    def name(p, card):
+        b = f'<b>{escape(p["web_name"])}</b>'
+        return pop(b, card, group="pitch") if card else b
     return (f'<div class="tr">'
             f'<div class="tr-p out"><img src="{escape(out_shirt, quote=True)}" alt="" width="30" height="40">'
-            f'<div><span class="tr-label">Sell</span><b>{escape(out["web_name"])}</b>'
+            f'<div><span class="tr-label">Sell</span>{name(out, cards[0])}'
             f'<span class="tr-meta">{escape(out["team_short"])} · <span class="nw">sells for {num(price(out["sell"]))}</span></span></div></div>'
             f'<div class="tr-arrow" aria-hidden="true">→</div>'
             f'<div class="tr-p"><img src="{escape(in_shirt, quote=True)}" alt="" width="30" height="40">'
-            f'<div><span class="tr-label">Buy</span><b>{escape(inn["web_name"])}</b>'
+            f'<div><span class="tr-label">Buy</span>{name(inn, cards[1])}'
             f'<span class="tr-meta">{escape(inn["team_short"])} · <span class="nw">{num(price(inn["price"]))}</span></span></div></div>'
             f'<div class="tr-gain"><b class="num">{escape(signed(gain))}</b><span>pts {escape(window)}</span></div>'
             f'<div class="tr-foot">{escape(verdict)} · {num(price(bank_after))} left in the bank</div>'
@@ -290,8 +307,10 @@ def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, windo
 
 
 def compare_table(rows, photos, colors, stats):
-    """Up to three players side by side. stats: [(label, key, format, higher_is_better or None)]. The
-    leader on each row is bold white; the colour key under each photo matches the charts."""
+    """Up to three players side by side, FIFA style. stats: [(label, key, format, higher_is_better or None)].
+    On each row the best value is green with ▲ and the worst red with ▼ (the arrow keeps it readable
+    without colour); a middle value, a tie and rows with no better or worse stay plain. The colour key
+    under each photo matches the charts."""
     head = "".join(
         f'<th scope="col"><img src="{escape(photos.get(r["code"], ""), quote=True)}" alt="" width="56" height="72">'
         f'<span class="cmp-key" style="background:{c}"></span>'
@@ -301,12 +320,18 @@ def compare_table(rows, photos, colors, stats):
     for label, key, fmt, higher in stats:
         values = [r.get(key) for r in rows]
         real = [v for v in values if isinstance(v, (int, float)) and v == v]
-        best = ((max(real) if higher else min(real))
-                if higher is not None and len(real) > 1 and len(set(real)) > 1 else None)
-        cells = "".join(
-            f'<td class="{"lead" if best is not None and v == best else ""}">'
-            f'{num(fmt(v)) if isinstance(v, (int, float)) and v == v else escape(str(v or "–"))}</td>'
-            for v in values)
-        body.append(f'<tr><th scope="row">{escape(label)}</th>{cells}</tr>')
+        best = worst = None
+        if higher is not None and len(real) > 1 and len(set(real)) > 1:
+            best, worst = (max(real), min(real)) if higher else (min(real), max(real))
+        cells = []
+        for v in values:
+            text = num(fmt(v)) if isinstance(v, (int, float)) and v == v else escape(str(v or "–"))
+            if best is not None and v == best:
+                cells.append(f'<td class="up">{text}<i class="cue" title="Best">▲</i></td>')
+            elif worst is not None and v == worst:
+                cells.append(f'<td class="down">{text}<i class="cue" title="Worst">▼</i></td>')
+            else:
+                cells.append(f'<td>{text}</td>')
+        body.append(f'<tr><th scope="row">{escape(label)}</th>{"".join(cells)}</tr>')
     return (f'<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>{head}</tr></thead>'
             f'<tbody>{"".join(body)}</tbody></table></div>')

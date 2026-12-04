@@ -23,7 +23,7 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
 - **Deadline bar.** The next gameweek, its deadline, a live countdown and how fresh the data is.
 - **Transfers.** Pick a position, set your budget (and optionally a minutes floor, an ownership cap for differentials, and "fit players only"). You get five player cards ranked by value and a chart showing how far ahead each player is.
 - **Player cards.** Photo, club badge, price, value score, expected points, ownership, penalty and set-piece duties, availability flag and the next five fixtures as difficulty chips. Tap a card to see where its expected points come from, per-90 numbers, points and starts in the last six gameweeks, news, and FPL's price-change progress.
-- **My team.** Enter your FPL team ID to see your squad on a pitch with the best XI and captain for the next gameweek, how many expected points that adds over your current line-up, and the five single transfers that add the most over the next five gameweeks. Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a −4 hit. The ID is kept in the page address, so you can bookmark it.
+- **My team.** Enter your FPL team ID to see your squad on a pitch with the best XI and captain for the next gameweek, how many expected points that adds over your current line-up, and the five single transfers that add the most over the next five gameweeks. Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a −4 hit. Tap any player on the pitch, or a name in the transfer list, for a small player card. The ID is kept in the page address, so you can bookmark it.
 - **Insights.** Five charts, one question each, all with their numbers underneath:
   - **Who's worth the money?** Price against expected points for one position, with the line of what the price usually buys; the five best-value players are labelled. With a team ID in the address, your own players are ringed.
   - **Differentials and traps.** Expected points against ownership (log scale): high scorers few managers own, and popular players not expected to score.
@@ -32,8 +32,8 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
   - **Team strength.** Every club's attack against its defence, with club badges, the numbers behind fixture difficulty.
 - **Captain.** The six players with the most expected points in the next gameweek alone, among players at least 75% likely to play.
 - **Fixtures.** Every team's next five gameweeks, easiest run first, with doubles and blanks shown.
-- **All players.** Search every player by name or club (accents and capitals don't matter, so `odegaard` finds Ødegaard). Filter by position, club, price and availability, and under *More filters* by minutes played, ownership (for differentials), expected points, form, set-piece duties and value. Sort by any of nine measures or any column. Each row shows expected points per gameweek as a mini bar chart, all on one scale. Tick up to three rows and press **Compare**.
-- **Compare.** Up to three players side by side. Start from a quick pick (this week's captain options, or the best value in each position), type names, or send them from All players. You get the key numbers with the leader on each row in bold, injury news, and four charts:
+- **All players.** Search every player by name or club (accents and capitals don't matter, so `odegaard` finds Ødegaard). Filter by position, club, price and availability, and under *More filters* by minutes played, ownership (for differentials), expected points, form, set-piece duties and value. Sort by any of nine measures or any column. Each row shows expected points per gameweek as a mini bar chart, all on one scale. Value is green above the price line and red below it. Each gameweek's fixture is a cell coloured by difficulty. Doubtful players are amber and injured ones red. Click a name for the player card, or tick up to three rows and press **Compare**.
+- **Compare.** Up to three players side by side. Start from a quick pick (this week's captain options, or the best value in each position), type names, or send them from All players. The table is FIFA style: on each row the best value is green ▲ and the worst red ▼. It also shows injury news, a button for each player's full card, and four charts:
   - expected points per gameweek;
   - where those points come from (goals, assists, clean sheets, defensive contributions, bonus);
   - actual points over the last ten gameweeks;
@@ -64,10 +64,10 @@ The model is in [`fpl/model.py`](fpl/model.py), with tests in [`tests/`](tests).
 
 ## Design
 
-- **FPL-inspired dark theme.** Purple surfaces, white for anything you can tap, and one meaning per colour: green = in your favour, magenta = against you, amber = doubtful.
-- **Fixture chips.** These use green and magenta rather than FPL's red and green, so they work for colour-blind users. They also use shape (solid, outlined or plain) and always print the number.
+- **FPL-inspired dark theme.** Purple surfaces, white for anything you can tap, and one meaning per colour: green = in your favour, red = against you, amber = doubtful.
+- **Fixture chips.** Green for easy, red for hard. The bright green and the red differ in lightness as well as hue, so colour-blind users can still tell them apart (checked with a colour-blindness simulator). Chips also use shape (solid, outlined or plain) and always print the number.
 - **Measured contrast.** All text meets WCAG contrast, and keyboard focus shows a lilac ring.
-- **Charts that say one thing.** Context in grey, only the few points that matter labelled (placed so labels never collide), thin marks and hairline grids. The Compare colours were checked with a colour-blindness validator (worst colour-blind ΔE 12.8), and each chart has a table view.
+- **Charts that say one thing.** Context in grey, only the few points that matter labelled (placed so labels never collide), thin marks and hairline grids. The Compare player colours (blue, gold, violet) stay clear of green and red. They were checked with a colour-blindness validator (worst colour-blind ΔE 13.3), and each chart has a table view.
 - **Mobile first.** Filters sit in the page, not a sidebar that phones hide. Cards stack, and nothing scrolls sideways at 320 px.
 - **Fonts.** Barlow Condensed and Barlow (free, open licence), with tabular figures so numbers line up.
 

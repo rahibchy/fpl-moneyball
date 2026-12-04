@@ -2,7 +2,7 @@
 
 Each builder takes plain DataFrames and returns a figure styled with the page's tokens
 (docs/design-principles.md): one colour, one meaning. Grey is context, green is in your favour,
-magenta is against you, cyan is a reference line, white is neutral emphasis (a white ring marks your
+red is against you, cyan is a reference line, white is neutral emphasis (a white ring marks your
 own players). Marks are thin, grids are hairlines, and only the few points that matter get a label.
 Builders return None when there is nothing to draw (early season, an empty filter), so the page can
 say so instead of showing an empty box. Names from the API are escaped: Plotly renders some HTML.
@@ -15,10 +15,11 @@ import plotly.graph_objects as go
 
 BG, SURFACE, RAISED, BORDER, OUTLINE = "#1e0021", "#28002b", "#37003c", "#541e5d", "#87668a"
 TEXT1, TEXT2, TEXT3 = "#ffffff", "#d7ccd8", "#af99b1"
-GOOD, BAD, BAD_TEXT, REFERENCE = "#00ff87", "#ff2882", "#ff8fbd", "#05f0ff"
-# Three player colours for head-to-head comparisons: validated all-pairs on SURFACE (dataviz validate_palette.js,
-# dark mode): worst colour-blind ΔE 12.8, normal-vision ΔE 19.4, all above 3:1 contrast
-COMPARE = ("#338ced", "#e76624", "#00a888")
+GOOD, BAD, BAD_TEXT, REFERENCE = "#00ff87", "#ff3b3b", "#ff6b6b", "#05f0ff"
+# Three player colours for Compare: blue, gold, violet, chosen to stay clear of green and red (which mean
+# better and worse). Validated all-pairs on SURFACE (dataviz validate_palette.js, dark mode): worst colour-blind
+# ΔE 13.3, normal-vision ΔE 21.7, all above 4.5:1 contrast
+COMPARE = ("#2f7de1", "#d6a300", "#c89cff")
 FONT = "Barlow, Inter, system-ui, sans-serif"
 
 
@@ -139,7 +140,7 @@ def ring_squad(fig, pos_players, mine, window):
 
 def ownership_map(pos_players, window, owned_line=10.0, top=5):
     """Ownership (log scale) against expected points. Differentials (low owned, high points) are
-    green, traps (high owned, low points) magenta, the template (high and high) white."""
+    green, traps (high owned, low points) red, the template (high and high) white."""
     df = pos_players[pos_players["minutes"] >= 270].copy()
     if df.empty:
         return None

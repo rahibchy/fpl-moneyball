@@ -85,10 +85,23 @@ def test_transfer_row_shows_selling_price_and_escapes():
     assert "\n" not in html
 
 
-def test_compare_table_bolds_the_leader_and_escapes():
+def test_compare_table_marks_best_green_and_worst_red():
     rows = [card_row(id=1, code=1, value=8.0, minutes=900), card_row(id=2, code=2, web_name="Kane", value=3.0, minutes=950)]
     stats = [("Value", "value", ui.signed, True), ("Price", "price", ui.price, False), ("Owned", "selected_by_percent", ui.pct, None)]
     html = ui.compare_table(rows, {1: "a.png"}, ("#111", "#222"), stats)
-    assert html.index('class="lead"') < html.index("+8.0") < html.index("+3.0")   # higher value leads
-    assert html.count('class="lead"') == 1                    # equal prices and "Owned" mark no leader
+    assert html.index('class="up"') < html.index("+8.0") < html.index('class="down"') < html.index("+3.0")
+    assert html.count('class="up"') == 1 and html.count('class="down"') == 1   # equal prices, "Owned": plain
+    assert "▲" in html and "▼" in html                                          # not colour alone
     assert "O&#x27;Brien &lt;b&gt;" in html and "\n" not in html
+
+
+def test_compare_table_three_players_ties_and_gaps():
+    rows = [card_row(id=i, code=i, value=v, minutes=m)
+            for i, v, m in [(1, 8.0, 900), (2, 5.0, 900), (3, 3.0, float("nan"))]]
+    html = ui.compare_table(rows, {}, ("#1", "#2", "#3"), [("Value", "value", ui.signed, True)])
+    assert html.count('class="up"') == 1 and html.count('class="down"') == 1   # the middle one stays plain
+    assert "<td>" in html
+    html = ui.compare_table(rows, {}, ("#1", "#2", "#3"), [("Minutes", "minutes", str, True)])
+    assert 'class="up"' not in html and 'class="down"' not in html            # tie between the two real values
+    cheap = ui.compare_table(rows[:2], {}, ("#1", "#2"), [("Price", "price", ui.price, False)])
+    assert 'class="up"' not in cheap                                           # same price: no winner

@@ -226,3 +226,61 @@ def team_history(picks_by_gw, history, rep, live, positions):
         rows.append({"gw": gw, "points": float(h["points"]), "yours_rescored": yours, "model": model_pts,
                      "overall_rank": h.get("overall_rank"), "chip": chip})
     return pd.DataFrame(rows)
+
+
+# --- How close is too close to call ------------------------------------------------------------
+# Measured on the replay of 2026/27, GW2-13: among each week's 60 highest projections, pairs closer than
+# these gaps finished in the projected order only about half the time (55% within 2 points for one
+# gameweek, 54% within 6 points over five). Used until the replay has been run on this server (tie_gaps).
+TIE_DEFAULTS = {"week": 2.0, "window": 6.0, "week_acc": 0.55, "window_acc": 0.54}
+WEEK_BINS = (0, 0.25, 0.5, 1, 1.5, 2, 3, 5, 100)
+WINDOW_BINS = (0, 0.5, 1, 2, 3, 4, 6, 8, 12, 100)
+
+
+def _pairs(df, top=60):
+    """Every pair among each gameweek's top projections: the projected gap, and whether the actual
+    points came out in the projected order (pairs that scored the same are left out)."""
+    out = []
+    for _, g in df.groupby("gw"):
+        g = g.nlargest(top, "xp_next")
+        x, a = g["xp_next"].to_numpy(), g["actual"].to_numpy()
+        i, j = np.triu_indices(len(g), 1)
+        keep = a[i] != a[j]
+        out.append(pd.DataFrame({"gap": np.abs(x[i] - x[j])[keep],
+                                 "right": (np.sign(x[i] - x[j]) == np.sign(a[i] - a[j]))[keep]}))
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["gap", "right"])
+
+
+def _threshold(pairs, bins, enough=100, sure=0.6):
+    """The smallest gap from which every band (with enough pairs) puts at least `sure` of pairs in the
+    right order, and how often pairs closer than that came out right."""
+    pairs = pairs.assign(band=pd.cut(pairs["gap"], bins))
+    acc = pairs.groupby("band", observed=True)["right"].agg(["mean", "size"])
+    acc = acc[acc["size"] >= enough]
+    gap = float(bins[-2])
+    for band in reversed(acc.index):
+        if acc.at[band, "mean"] < sure:
+            break
+        gap = float(band.left)
+    below = pairs.loc[pairs["gap"] < gap, "right"]
+    return gap, float(below.mean()) if len(below) else float("nan")
+
+
+def tie_gaps(rep, horizon=5):
+    """How far apart two projections must be before the model's order is worth trusting, measured on the
+    replay: for one gameweek, and for `horizon`-gameweek windows (weekly projections summed)."""
+    judged = rep[rep["played_before"]]
+    if judged["gw"].nunique() < 3:
+        return dict(TIE_DEFAULTS)
+    week, week_acc = _threshold(_pairs(judged), WEEK_BINS)
+    gws = sorted(judged["gw"].unique())
+    windows = []
+    for k in gws:
+        span = [g for g in gws if k <= g < k + horizon]
+        if len(span) == horizon:
+            w = judged[judged["gw"].isin(span)].groupby("id")[["xp_next", "actual"]].sum().reset_index()
+            windows.append(w.assign(gw=k))
+    if not windows:
+        return {**TIE_DEFAULTS, "week": week, "week_acc": week_acc}
+    window, window_acc = _threshold(_pairs(pd.concat(windows)), WINDOW_BINS)
+    return {"week": week, "window": window, "week_acc": week_acc, "window_acc": window_acc}

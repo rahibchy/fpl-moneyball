@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import requests
 import streamlit as st
 
@@ -14,56 +13,66 @@ from fpl import charts, data, model, scout, squad, ui
 
 st.set_page_config(page_title="FPL Moneyball", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
 
-# Design tokens (docs/design-principles.md, section 2). One colour, one meaning.
-BG, SURFACE, RAISED, BORDER, OUTLINE = "#1e0021", "#28002b", "#37003c", "#541e5d", "#87668a"
-TEXT1, TEXT2, TEXT3 = "#ffffff", "#d7ccd8", "#af99b1"
-FOCUS, GOOD, BAD, BAD_TEXT, DOUBT, REFERENCE = "#b47aff", "#00ff87", "#ff3b3b", "#ff6b6b", "#ffab1b", "#05f0ff"
+# Design tokens: fpl/theme.py (docs/design-principles.md, section 2). One colour, one meaning.
+from fpl.theme import (ACCENT, BAD_FILL, BAD_MARK, BAD_TEXT, BAD_TINT, BORDER, BRAND, BRAND_DEEP, DIFFICULTY_CELL,
+                       DOUBT_FILL, DOUBT_TEXT, FOCUS, GOOD_FILL, GOOD_MARK, GOOD_TEXT, GOOD_TINT, ON_BRAND,
+                       ON_BRAND_MUTED, ON_FILL, OUTLINE, PAGE, RAISED, SHADOW, SURFACE, TEXT1, TEXT2, TEXT3)
 POSITION_NAMES = {"GKP": "goalkeeper", "DEF": "defender", "MID": "midfielder", "FWD": "forward"}
 
 st.markdown(f"""<style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap');
-.stApp {{ background: {BG}; }}
+.stApp {{ background: {PAGE}; }}
 .stApp, .stApp p, .stApp label, .stApp li, .stApp button {{ font-family: 'Barlow', 'Inter', system-ui, sans-serif; }}
 .block-container {{ max-width: 1180px; padding-top: 0; padding-bottom: 48px; }}
 header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
 .num {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
 *:focus-visible {{ outline: 2px solid {FOCUS} !important; outline-offset: 2px; }}
-/* Top bar: the one brand moment is FPL's cyan-to-lilac rule */
-.topbar {{ display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; padding: 20px 0 14px;
-          border-bottom: 1px solid {BORDER}; margin-bottom: 8px; color: {TEXT2}; font-size: 15px; position: relative; }}
-.topbar::before {{ content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
-                  background: linear-gradient(90deg, {REFERENCE}, #953bff); }}
-.topbar .brand {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; color: {TEXT1};
-                 letter-spacing: 0.2px; margin-right: auto; }}
-.topbar b {{ color: {TEXT1}; font-weight: 600; }}
-.topbar .left {{ color: {TEXT1}; }}
-.topbar .fresh {{ color: {TEXT3}; font-size: 13px; }}
-[data-testid="stHeaderActionElements"], h2.sec a {{ display: none !important; }}
-h2.sec {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 24px; line-height: 1.25;
-         color: {TEXT1}; margin: 8px 0 4px; padding: 0; }}
-p.sub {{ color: {TEXT2}; font-size: 15px; margin: 0 0 16px; max-width: 760px; }}
+/* Header band: PL purple, full width, with FPL's cyan-to-green rule underneath (decoration, not data) */
+.topbar {{ display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; padding: 34px 0 20px; margin: -16px 0 6px;
+          background: {BRAND}; box-shadow: 0 0 0 100vmax {BRAND}; clip-path: inset(0 -100vmax); position: relative;
+          color: {ON_BRAND_MUTED}; font-size: 14px; }}
+.topbar::after {{ content: ""; position: absolute; left: -100vmax; right: -100vmax; bottom: 0; height: 4px;
+                 background: linear-gradient(90deg, {ACCENT[0]}, {ACCENT[1]}); }}
+.topbar .brand {{ margin-right: auto; }}
+.topbar .brand b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px;
+                   line-height: 32px; color: {ON_BRAND}; letter-spacing: 0.2px; }}
+.topbar .brand span {{ font-size: 14px; }}
+.topbar .dl {{ text-align: right; }}
+.topbar .dl-label {{ display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; }}
+.topbar .dl-left {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px;
+                   line-height: 32px; color: {ON_BRAND}; }}
+.topbar .dl-when {{ display: block; font-size: 13px; }}
+[data-testid="stHeaderActionElements"], h2.sec a, h3.ch a {{ display: none !important; }}
+h2.sec {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 26px; line-height: 1.2;
+         color: {TEXT1}; margin: 10px 0 2px; padding: 0; }}
+h3.kick {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px; text-transform: uppercase;
+          letter-spacing: 1px; color: {TEXT3}; margin: 26px 0 0; padding: 0 0 6px; border-bottom: 1px solid {BORDER}; }}
+p.sub {{ color: {TEXT2}; font-size: 15px; margin: 0 0 14px; max-width: 760px; }}
 p.note {{ color: {TEXT3}; font-size: 13px; margin: 6px 0 0; }}
-/* Primary buttons are white (the interactive colour), so their text is the page colour */
-[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primary"] p, [data-testid="stBaseButton-primary"] span {{ color: {BG} !important; font-weight: 600; }}
+/* A heading's ? sits right after the heading text, not at the far edge of the column */
+[data-testid="stMarkdown"] > div:has(> label [data-testid="stTooltipIcon"]) {{ justify-content: flex-start; align-items: center; gap: 2px; }}
+[data-testid="stMarkdown"] > div:has(> label [data-testid="stTooltipIcon"]) > [data-testid="stMarkdownContainer"] {{ flex: 0 1 auto; width: auto; margin-bottom: 0; }}
+[data-testid="stTooltipIcon"] svg {{ color: {TEXT3}; }}
+[data-testid="stElementContainer"]:has(h2.sec) + [data-testid="stElementContainer"] p.sub {{ margin-top: -12px; }}
 /* Player card */
-details.pc {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; margin: 0 0 10px; max-width: 560px;
-              container-type: inline-size; }}
+details.pc {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; margin: 0 0 10px; max-width: 560px;
+              container-type: inline-size; box-shadow: 0 1px 2px {SHADOW}; }}
 @container (max-width: 470px) {{ .pc-unit {{ display: none; }} }}
 .pc-meta {{ white-space: nowrap; }}
 details.pc[open] {{ border-color: {OUTLINE}; }}
 details.pc > summary {{ list-style: none; display: flex; gap: 14px; padding: 14px 16px 14px 12px; cursor: pointer;
                        border-radius: 12px; min-height: 44px; }}
 details.pc > summary::-webkit-details-marker {{ display: none; }}
-details.pc > summary:hover {{ background: #3e0544; }}
+details.pc > summary:hover {{ background: {RAISED}; }}
 .pc-photo {{ width: 56px; height: 72px; object-fit: contain; object-position: bottom; flex: none;
-            background: {SURFACE}; border-radius: 8px; align-self: flex-start; }}
+            background: {RAISED}; border-radius: 8px; align-self: flex-start; }}
 .pc-main {{ flex: 1; min-width: 0; }}
 .pc-top {{ display: flex; align-items: baseline; gap: 8px; }}
-.pc-name {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 22px; line-height: 26px; color: {TEXT1};
+.pc-name {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; line-height: 26px; color: {TEXT1};
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.pc-head {{ margin-left: auto; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 32px; line-height: 30px;
+.pc-head {{ margin-left: auto; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 28px; line-height: 28px;
            color: {TEXT1}; }}
-.pc-head.pos {{ color: {GOOD}; }}
+.pc-head.pos {{ color: {GOOD_TEXT}; }}
 .pc-meta {{ display: flex; align-items: center; gap: 6px; color: {TEXT2}; font-size: 14px; margin-top: 2px; }}
 .pc-meta .badge {{ width: 16px; height: 16px; }}
 .pc-unit {{ margin-left: auto; color: {TEXT3}; font-size: 12px; white-space: nowrap; }}
@@ -71,55 +80,56 @@ details.pc > summary:hover {{ background: #3e0544; }}
 .pc-stats .num {{ color: {TEXT1}; font-weight: 600; }}
 .duty {{ color: {TEXT1}; border: 1px solid {OUTLINE}; border-radius: 4px; padding: 0 5px; font-size: 12px; white-space: nowrap; }}
 .flag {{ font-size: 13px; font-weight: 600; border-radius: 4px; padding: 1px 6px; white-space: nowrap; }}
-.flag.doubt {{ background: {DOUBT}; color: {BG}; }}
-.flag.out {{ color: {BAD_TEXT}; border: 1px solid {BAD}; }}
+.flag.doubt {{ background: {DOUBT_FILL}; color: {ON_FILL}; }}
+.flag.out {{ color: {BAD_TEXT}; border: 1px solid {BAD_FILL}; }}
 .pc-detail {{ padding: 0 16px 16px 82px; color: {TEXT2}; font-size: 14px; }}
-/* Small player card behind a name (pitch tiles, transfers): a sheet pinned to the bottom of the screen */
+/* Small player card behind a name (pitch tiles, transfers, ranked lists): a sheet pinned to the bottom */
 details.pop {{ display: inline-block; }}
 /* Each pitch row is its own stacking layer, so lift the row whose card is open above the others */
 .pitch-row:has(details.pop[open]) {{ z-index: 1000; }}
 details.pop > summary {{ list-style: none; cursor: pointer; }}
 details.pop > summary::-webkit-details-marker {{ display: none; }}
-details.pop[open] > summary .pt-name {{ box-shadow: inset 0 0 0 2px {TEXT1}; }}
-.tr details.pop > summary b {{ text-decoration: underline dotted {TEXT3}; text-underline-offset: 3px; }}
+details.pop[open] > summary .pt-name {{ box-shadow: inset 0 0 0 2px {FOCUS}; }}
+.tr details.pop > summary b {{ text-decoration: underline dotted {OUTLINE}; text-underline-offset: 3px; }}
 .tr details.pop[open] > summary b {{ text-decoration-color: {TEXT1}; }}
 .pop-card {{ position: fixed; z-index: 999990; left: 50%; bottom: 16px; transform: translateX(-50%);
             width: min(420px, calc(100vw - 24px)); text-align: left; cursor: default;
-            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); border-radius: 12px; }}
-.pc-mini {{ background: {RAISED}; border: 1px solid {OUTLINE}; border-radius: 12px; }}
+            box-shadow: 0 16px 48px rgba(55, 0, 60, 0.32); border-radius: 12px; }}
+.pc-mini {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; }}
 .pc-mini .pc-sum {{ display: flex; gap: 14px; padding: 14px 16px 12px 12px; }}
-.pc-mini .news {{ color: {TEXT1}; border-left: 3px solid {DOUBT}; margin: 0 16px 12px; padding-left: 10px; font-size: 14px; }}
+.pc-mini .news {{ color: {TEXT1}; border-left: 3px solid {DOUBT_FILL}; margin: 0 16px 12px; padding-left: 10px; font-size: 14px; }}
 .pop-close {{ margin: 0; padding: 6px; text-align: center; font-size: 12px; color: {TEXT3}; background: {RAISED};
-             border-radius: 0 0 12px 12px; position: relative; top: -8px; }}
+             border-radius: 0 0 12px 12px; position: relative; top: -8px; border: 1px solid {BORDER}; border-top: none; }}
 .pc-detail p {{ margin: 0 0 10px; font-size: 14px; }}
-.pc-detail .news {{ color: {TEXT1}; border-left: 3px solid {DOUBT}; padding-left: 10px; }}
-.dt-h {{ color: {TEXT3}; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; margin: 12px 0 6px; }}
+.pc-detail .news {{ color: {TEXT1}; border-left: 3px solid {DOUBT_FILL}; padding-left: 10px; }}
+.dt-h {{ color: {TEXT3}; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; margin: 12px 0 6px; }}
 .bk-row {{ display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; line-height: 20px; }}
 .bk-row .num {{ text-align: right; color: {TEXT1}; }}
-.bk-bar {{ height: 6px; background: {SURFACE}; border-radius: 3px; overflow: hidden; }}
-.bk-bar i {{ display: block; height: 100%; background: {TEXT2}; }}
-.bk-bar i.neg {{ background: {BAD_TEXT}; }}
+.bk-bar {{ height: 6px; background: {RAISED}; border-radius: 3px; overflow: hidden; }}
+.bk-bar i {{ display: block; height: 100%; background: {TEXT1}; }}
+.bk-bar i.neg {{ background: {BAD_MARK}; }}
 .fm-bars {{ display: flex; gap: 6px; align-items: flex-end; height: 64px; }}
 .fm-col {{ display: flex; flex-direction: column; justify-content: flex-end; align-items: center; width: 28px; height: 100%; }}
-.fm-col i {{ display: block; width: 100%; background: {TEXT2}; border-radius: 2px 2px 0 0; min-height: 2px; }}
+.fm-col i {{ display: block; width: 100%; background: {OUTLINE}; border-radius: 2px 2px 0 0; min-height: 2px; }}
 .fm-col .num {{ font-size: 12px; color: {TEXT1}; }}
 .fm-note {{ color: {TEXT3}; font-size: 12px; margin-top: 4px; }}
 /* Fixture chips: green = easy, red = hard; solid = extreme, outlined = mild, plain = average */
 .strip {{ display: flex; gap: 6px; flex-wrap: wrap; }}
 .chip {{ display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 50px;
-        height: 40px; border-radius: 6px; font-size: 12px; line-height: 15px; color: {TEXT2}; box-sizing: border-box; }}
+        height: 40px; border-radius: 6px; font-size: 12px; line-height: 15px; color: {TEXT2}; box-sizing: border-box;
+        border: 1px solid {BORDER}; }}
 .chip b {{ font-size: 13px; font-weight: 600; letter-spacing: 0.3px; }}
-.chip.d1 {{ background: {GOOD}; color: {BG}; }}
-.chip.d2 {{ background: #2e2948; border: 2px solid {GOOD}; color: {GOOD}; }}
-.chip.d3 {{ color: {TEXT2}; }}
-.chip.d4 {{ background: #560f28; border: 2px solid {BAD}; color: {BAD_TEXT}; }}
-.chip.d5 {{ background: {BAD}; color: {BG}; }}
+.chip.d1 {{ background: {GOOD_FILL}; color: {ON_FILL}; border-color: {GOOD_FILL}; }}
+.chip.d2 {{ background: {GOOD_TINT}; border: 2px solid {GOOD_MARK}; color: {GOOD_TEXT}; }}
+.chip.d4 {{ background: {BAD_TINT}; border: 2px solid {BAD_FILL}; color: {BAD_TEXT}; }}
+.chip.d5 {{ background: {BAD_FILL}; color: {ON_BRAND}; border-color: {BAD_FILL}; }}
 .chip.blank {{ color: {TEXT3}; border: 1px dashed {OUTLINE}; }}
 /* Fixture ticker */
-.tk-wrap {{ overflow-x: auto; }}
+.tk-wrap {{ overflow-x: auto; background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 4px 10px; }}
 table.tk {{ border-collapse: collapse; width: 100%; min-width: 420px; }}
 table.tk th, table.tk td {{ border: none; border-bottom: 1px solid {BORDER}; padding: 6px 4px; text-align: center;
                            color: {TEXT2}; font-size: 13px; font-weight: 500; }}
+table.tk tr:last-child th, table.tk tr:last-child td {{ border-bottom: none; }}
 table.tk thead th {{ color: {TEXT3}; font-size: 12px; }}
 table.tk thead th:first-child {{ text-align: left; }}
 table.tk tbody th {{ text-align: left; color: {TEXT1}; font-family: 'Barlow Condensed', sans-serif; font-size: 16px;
@@ -127,97 +137,123 @@ table.tk tbody th {{ text-align: left; color: {TEXT1}; font-family: 'Barlow Cond
 table.tk tbody th .badge {{ vertical-align: -3px; margin-right: 6px; }}
 table.tk .tk-cell {{ display: flex; gap: 4px; justify-content: center; }}
 table.tk .chip {{ min-width: 46px; }}
-table.tk td.avg {{ color: {TEXT1}; }}
-/* Streamlit widgets with a white primary colour (white = interactive / selected) */
+table.tk td.avg {{ color: {TEXT1}; font-weight: 600; }}
+/* Tabs */
 div[data-testid="stTabs"] button[role="tab"] p {{ font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; }}
 div[data-testid="stTabs"] button[role="tab"][aria-selected="false"] p {{ color: {TEXT2}; }}
-.footer {{ color: {TEXT3}; font-size: 13px; margin-top: 48px; padding-top: 18px; border-top: 1px solid {BORDER}; max-width: 860px; }}
+div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p {{ color: {TEXT1}; }}
+.footer {{ color: {TEXT3}; font-size: 13px; margin-top: 12px; max-width: 860px; }}
 .footer p {{ font-size: 13px; color: {TEXT3}; margin: 0 0 8px; }}
 .footer a {{ color: {TEXT1}; }}
-/* My team: a pitch in FPL's purple (not green: green means "in your favour" here) */
+/* My team: a PL-purple pitch (not green: green means "in your favour" here) with white name tiles */
 .team-head {{ display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: baseline; margin: 4px 0 14px; }}
 .team-head .tn {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 28px; color: {TEXT1}; }}
 .team-head span {{ color: {TEXT2}; font-size: 14px; }}
 .kpis {{ display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 18px; }}
-.kpi {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 10px; padding: 10px 14px; min-width: 130px; }}
+.kpi {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px; padding: 10px 14px; min-width: 130px;
+       box-shadow: 0 1px 2px {SHADOW}; }}
 .kpi b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-size: 28px; line-height: 32px; color: {TEXT1}; }}
-.kpi b.pos {{ color: {GOOD}; }}
+.kpi b.pos {{ color: {GOOD_TEXT}; }}
 .kpi span {{ color: {TEXT3}; font-size: 12px; }}
-.pitch {{ position: relative; border-radius: 12px; padding: 14px 4px 6px; border: 1px solid {BORDER}; overflow: hidden;
-         background: repeating-linear-gradient(180deg, #2b0030 0 52px, #31003a 52px 104px); }}
-.pitch-lines {{ position: absolute; inset: 8px; border: 1px solid rgba(255,255,255,0.13); border-radius: 4px; pointer-events: none; }}
-.pitch-lines::before {{ content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid rgba(255,255,255,0.13); }}
+.pitch {{ position: relative; border-radius: 12px; padding: 14px 4px 6px; overflow: hidden;
+         background: repeating-linear-gradient(180deg, {BRAND} 0 52px, #420849 52px 104px); }}
+.pitch-lines {{ position: absolute; inset: 8px; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; pointer-events: none; }}
+.pitch-lines::before {{ content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid rgba(255,255,255,0.2); }}
 .pitch-lines::after {{ content: ""; position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px;
-                      border: 1px solid rgba(255,255,255,0.13); border-radius: 50%; }}
+                      border: 1px solid rgba(255,255,255,0.2); border-radius: 50%; }}
 .pitch-row {{ position: relative; z-index: 1; display: flex; justify-content: center; gap: 6px; margin: 4px 0 12px; }}
 .pt {{ width: 84px; text-align: center; }}
 .pt-shirt {{ position: relative; height: 58px; }}
 .pt-shirt img {{ height: 58px; width: auto; }}
-.band {{ position: absolute; top: 0; right: 10px; width: 18px; height: 18px; border-radius: 50%; background: {TEXT1}; color: {BG};
-        font-size: 11px; font-weight: 700; line-height: 18px; }}
-.band.v {{ background: {BG}; color: {TEXT1}; box-shadow: inset 0 0 0 1px {TEXT1}; }}
+.band {{ position: absolute; top: 0; right: 10px; width: 18px; height: 18px; border-radius: 50%; background: {BRAND_DEEP};
+        color: {ON_BRAND}; font-size: 11px; font-weight: 700; line-height: 18px; box-shadow: 0 0 0 2px {ON_BRAND}; }}
+.band.v {{ background: {ON_BRAND}; color: {TEXT1}; box-shadow: 0 0 0 2px {BRAND_DEEP}; }}
 .pt-flag {{ position: absolute; top: 0; left: 6px; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; line-height: 16px; }}
-.pt-flag.doubt {{ background: {DOUBT}; color: {BG}; }}
-.pt-flag.out {{ background: {BG}; color: {BAD_TEXT}; box-shadow: inset 0 0 0 1px {BAD}; }}
-.pt-name {{ background: {RAISED}; color: {TEXT1}; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px;
+.pt-flag.doubt {{ background: {DOUBT_FILL}; color: {ON_FILL}; }}
+.pt-flag.out {{ background: {SURFACE}; color: {BAD_TEXT}; box-shadow: inset 0 0 0 1px {BAD_FILL}; }}
+.pt-name {{ background: {SURFACE}; color: {TEXT1}; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 14px;
            line-height: 20px; border-radius: 4px 4px 0 0; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.pt-pts {{ background: {BG}; color: {TEXT1}; font-weight: 600; font-size: 13px; line-height: 18px; }}
-.pt-fix {{ background: {BG}; border-radius: 0 0 4px 4px; padding: 0 0 3px; line-height: 16px; }}
-.pt.changed .pt-name {{ box-shadow: inset 0 0 0 2px {GOOD}; }}
+.pt-pts {{ background: {RAISED}; color: {TEXT1}; font-weight: 600; font-size: 13px; line-height: 18px; }}
+.pt-fix {{ background: {SURFACE}; border-radius: 0 0 4px 4px; padding: 1px 0 3px; line-height: 16px; }}
+.pt.changed {{ border-radius: 5px; box-shadow: 0 0 0 3px {GOOD_FILL}; }}
 .mf {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 0 4px; border-radius: 3px; margin: 0 1px; color: {TEXT2}; white-space: nowrap; }}
-.mf.d1 {{ background: {GOOD}; color: {BG}; }}
-.mf.d2 {{ color: {GOOD}; box-shadow: inset 0 0 0 1px {GOOD}; }}
-.mf.d4 {{ color: {BAD_TEXT}; box-shadow: inset 0 0 0 1px {BAD}; }}
-.mf.d5 {{ background: {BAD}; color: {BG}; }}
+.mf.d1 {{ background: {GOOD_FILL}; color: {ON_FILL}; }}
+.mf.d2 {{ color: {GOOD_TEXT}; background: {GOOD_TINT}; box-shadow: inset 0 0 0 1px {GOOD_MARK}; }}
+.mf.d4 {{ color: {BAD_TEXT}; background: {BAD_TINT}; box-shadow: inset 0 0 0 1px {BAD_FILL}; }}
+.mf.d5 {{ background: {BAD_FILL}; color: {ON_BRAND}; }}
 .mf.blank {{ color: {TEXT3}; }}
-.bench {{ margin-top: 10px; background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 8px 4px 0; }}
-.bench-label {{ text-align: center; color: {TEXT3}; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; }}
-.advice {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; }}
+.bench {{ margin-top: 10px; background: #e9e1eb; border-radius: 12px; padding: 8px 4px 0; }}
+.bench-label {{ text-align: center; color: {TEXT2}; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; }}
+.advice {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 14px 16px; margin: 0 0 12px;
+          box-shadow: 0 1px 2px {SHADOW}; }}
 .advice .dt-h {{ margin-top: 0; }}
 .advice p {{ margin: 0 0 4px; color: {TEXT2}; font-size: 15px; }}
 .advice p b {{ color: {TEXT1}; }}
-.advice .gain {{ color: {GOOD}; font-weight: 600; }}
+.advice .gain {{ color: {GOOD_TEXT}; font-weight: 700; }}
 .tr {{ display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto; gap: 8px 10px; align-items: center;
-      background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; }}
+      background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; }}
 .tr-p {{ display: flex; gap: 8px; align-items: center; min-width: 0; }}
 .tr-p > div {{ min-width: 0; }}
 .tr-p > img {{ height: 40px; width: auto; flex: none; }}
 .tr details.pop {{ display: block; }}
-.tr-p > div > b, .tr-p > div > details.pop > summary > b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; line-height: 20px;
+.tr-p > div > b, .tr-p > div > details.pop > summary > b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 18px; line-height: 20px;
           color: {TEXT1}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.tr-label {{ display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: {TEXT3}; }}
+.tr-label {{ display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; color: {TEXT3}; }}
 .tr-meta {{ display: block; font-size: 12px; line-height: 16px; color: {TEXT2}; }}
 .tr-meta .nw {{ white-space: nowrap; }}
 .tr-arrow {{ color: {TEXT3}; font-size: 18px; }}
 .tr-gain {{ text-align: right; }}
-.tr-gain b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 26px; line-height: 28px; color: {GOOD}; }}
+.tr-gain b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 26px; line-height: 28px; color: {GOOD_TEXT}; }}
 .tr-gain span {{ font-size: 11px; color: {TEXT3}; white-space: nowrap; }}
 .tr-foot {{ grid-column: 1 / -1; font-size: 13px; color: {TEXT2}; border-top: 1px solid {BORDER}; padding-top: 8px; }}
+/* Transfers: a ranked list. The name is the biggest text, then one number; fixtures are small chips */
+.rk-list {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px {SHADOW}; }}
+.rk-list > details.pop {{ display: block; border-bottom: 1px solid {BORDER}; }}
+.rk-list > details.pop:last-child {{ border-bottom: none; }}
+.rk {{ display: grid; grid-template-columns: 22px 30px minmax(0,1fr) auto; column-gap: 10px; align-items: center;
+      padding: 9px 14px 9px 10px; min-height: 44px; }}
+details.pop > summary .rk:hover {{ background: {RAISED}; }}
+details.pop[open] > summary .rk {{ background: {RAISED}; box-shadow: inset 3px 0 0 {FOCUS}; }}
+.rk-n {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 16px; color: {TEXT3}; text-align: center; }}
+.rk > img {{ height: 40px; width: auto; }}
+.rk-main {{ min-width: 0; }}
+.rk-name {{ display: flex; align-items: baseline; gap: 6px; min-width: 0; }}
+.rk-name b {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 20px; line-height: 22px; color: {TEXT1};
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.rk-meta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: {TEXT2}; margin-top: 2px; }}
+.rk-meta .mf {{ margin: 0; }}
+.rk-num {{ text-align: right; }}
+.rk-num b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; line-height: 26px; color: {TEXT1}; }}
+.rk-num b.pos {{ color: {GOOD_TEXT}; }}
+.rk-num span {{ font-size: 11px; color: {TEXT3}; white-space: nowrap; }}
 /* Insights */
-h3.ch {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 20px; color: {TEXT1}; margin: 18px 0 2px; padding: 0; }}
-h3.ch a {{ display: none !important; }}
-p.how {{ color: {TEXT2}; font-size: 14px; margin: 0 0 8px; }}
-div[data-testid="stPlotlyChart"] {{ border: 1px solid {BORDER}; border-radius: 12px; overflow: hidden; }}
-/* Multiselect chips: white is the interactive colour, so chips are raised purple with white text */
-[data-testid="stMultiSelectTagsContainer"] > span > span {{ background: {RAISED} !important; box-shadow: inset 0 0 0 1px {OUTLINE}; }}
+h3.ch {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 21px; color: {TEXT1}; margin: 18px 0 0; padding: 0; }}
+p.how {{ color: {TEXT2}; font-size: 14px; margin: -14px 0 8px; }}
+div[data-testid="stPlotlyChart"] {{ border: 1px solid {BORDER}; border-radius: 12px; overflow: hidden; background: {SURFACE}; }}
+/* Multiselect chips: raised, with purple text */
+[data-testid="stMultiSelectTagsContainer"] > span > span {{ background: {RAISED} !important; box-shadow: inset 0 0 0 1px {BORDER}; }}
 [data-testid="stMultiSelectTagsContainer"] span {{ color: {TEXT1} !important; }}
 /* Head to head */
-.cmp-wrap {{ overflow-x: auto; margin: 4px 0 12px; }}
+.cmp-wrap {{ overflow-x: auto; margin: 4px 0 12px; background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 4px 8px; }}
 table.cmp {{ border-collapse: collapse; width: 100%; min-width: 360px; }}
 table.cmp th, table.cmp td {{ border: none; border-bottom: 1px solid {BORDER}; padding: 7px 8px; text-align: center;
                              color: {TEXT2}; font-size: 14px; font-weight: 400; }}
+table.cmp tr:last-child th, table.cmp tr:last-child td {{ border-bottom: none; }}
 table.cmp thead th {{ vertical-align: bottom; border-bottom: 1px solid {OUTLINE}; }}
 table.cmp thead img {{ display: block; margin: 0 auto 4px; height: 72px; width: auto; background: {RAISED}; border-radius: 8px; }}
-table.cmp thead b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 20px;
+table.cmp thead b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 20px;
                     line-height: 22px; color: {TEXT1}; }}
 table.cmp thead th > span {{ display: block; font-size: 12px; color: {TEXT3}; white-space: nowrap; }}
-table.cmp .cmp-key {{ display: block; width: 28px; height: 3px; border-radius: 2px; margin: 0 auto 6px; }}
+table.cmp .cmp-key {{ display: block; width: 28px; height: 4px; border-radius: 2px; margin: 0 auto 6px; }}
 table.cmp tbody th {{ text-align: left; color: {TEXT3}; font-size: 13px; white-space: nowrap; }}
-table.cmp td.up {{ color: {GOOD}; font-weight: 700; background: rgba(0, 255, 135, 0.08); }}
-table.cmp td.down {{ color: {BAD_TEXT}; background: rgba(255, 59, 59, 0.08); }}
+table.cmp td.up {{ color: {GOOD_TEXT}; font-weight: 700; background: {GOOD_TINT}; }}
+table.cmp td.down {{ color: {BAD_TEXT}; background: {BAD_TINT}; }}
 table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vertical-align: 1px; }}
 @media (max-width: 640px) {{
   .block-container {{ padding-left: 12px; padding-right: 12px; }}
+  .topbar .brand b, .topbar .dl-left {{ font-size: 24px; line-height: 26px; }}
+  .topbar .brand span {{ display: none; }}
+  .topbar .dl {{ text-align: left; }}
   .pt {{ width: 66px; }}
   .pitch-row {{ gap: 2px; }}
   .pt-name {{ font-size: 12px; }}
@@ -227,7 +263,8 @@ table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vert
   .pc-unit {{ display: none; }}
   .bk-row {{ grid-template-columns: 120px 1fr 40px; }}
   .chip {{ min-width: 44px; }}
-  h2.sec {{ font-size: 20px; }}
+  .rk {{ grid-template-columns: 18px 26px minmax(0,1fr) auto; column-gap: 8px; padding-right: 10px; }}
+  h2.sec {{ font-size: 22px; }}
 }}
 </style>""", unsafe_allow_html=True)
 
@@ -328,32 +365,45 @@ transfers, my_team, insights, captain, fixtures_tab, everyone, compare = st.tabs
     key="tab", bind="query-params")  # ?tab=Insights links straight to a tab
 
 # --- 2. TRANSFERS ------------------------------------------------------------------------
+def shirt(p):
+    return data.shirt_url(p["team_code"], goalkeeper=p["position"] == "GKP")
+
+
+TRANSFER_SORTS = {"value": "Value", "xp_5": "Expected pts"}
+
 with transfers:
-    c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+    # One row of controls: position, budget, what to rank by, and the rarely changed filters behind a button
+    state = st.session_state
+    c1, c2, c3, c4 = st.columns([4, 4, 3, 2], vertical_alignment="bottom")
     with c1:
-        pos = st.segmented_control("Position", list(model.POSITIONS.values()), default="MID", key="pos",
+        pos = st.segmented_control("Position", list(model.POSITIONS.values()), default="MID", key="pos", required=True,
                                    help="FPL transfers swap like for like, so compare one position at a time.")
     pos = pos or "MID"
     in_pos = players[players["position"] == pos]
     lo, hi = float(in_pos["price"].min()), float(in_pos["price"].max())
+    # One remembered budget per position. Streamlit forgets a widget's state when the widget isn't drawn
+    # with the same bounds, so the remembered value lives under a separate key and is copied into the slider.
+    saved = f"_budget_{pos}"
+    state["budget_slider"] = min(max(state.get(saved, hi), lo), hi)
+
+    def remember_budget(key=saved):
+        state[key] = state["budget_slider"]
+
     with c2:
-        # One remembered budget per position. Streamlit forgets a widget's state when the widget isn't
-        # drawn, so the remembered value lives under a separate key and is copied into the slider.
-        state = st.session_state
-        saved = f"_budget_{pos}"
-        budget = min(max(state.get(saved, hi), lo), hi)
-        state["budget_slider"] = budget
-
-        def remember_budget(key=saved):
-            state[key] = state["budget_slider"]
-
-        min_minutes = state.get("min_minutes", model.MIN_MINUTES_FOR_VALUE)
-        with st.popover(f"Up to {ui.price(budget)} · {min_minutes}+ min · filters", width="stretch"):
-            budget = st.slider("Most you can spend (£m)", lo, hi, step=0.1, key="budget_slider",
-                               on_change=remember_budget,
-                               help="Your bank plus the selling price of the player going out.")
+        budget = st.slider("Most you can spend", lo, hi, step=0.1, format="£%.1fm", key="budget_slider",
+                           on_change=remember_budget, help="Your bank plus the selling price of the player going out.")
+    with c3:
+        t_sort = st.segmented_control("Rank by", list(TRANSFER_SORTS), format_func=TRANSFER_SORTS.get, default="value",
+                                      key="t_sort", required=True,
+                                      help="Value for money: expected points above what the price usually buys. "
+                                           f"Expected points: the most points over {WINDOW}, whatever the price.")
+    t_sort = t_sort or "value"
+    with c4:
+        changed = ((state.get("min_minutes", model.MIN_MINUTES_FOR_VALUE) != model.MIN_MINUTES_FOR_VALUE)
+                   + (state.get("max_owned", 100) != 100) + (not state.get("fit_only", True)))
+        with st.popover("Filters" + (f" · {changed}" if changed else ""), icon=":material/tune:", width="stretch"):
             min_minutes = st.number_input("Minutes played at least", model.MIN_MINUTES_FOR_VALUE, 3420,
-                                          min_minutes, step=90, key="min_minutes",
+                                          model.MIN_MINUTES_FOR_VALUE, step=90, key="min_minutes",
                                           help="Few minutes make per-90 numbers unreliable.")
             max_owned = st.slider("Owned by at most (%)", 1, 100, 100, key="max_owned",
                                   help="Lower it to find differentials for your mini-league.")
@@ -363,53 +413,44 @@ with transfers:
                    & (in_pos["selected_by_percent"] <= max_owned) & in_pos["value"].notna()]
     if fit_only:
         shown = shown[shown["available"] >= 1]
-    shown = shown.sort_values("value", ascending=False)
+    shown = shown.sort_values(t_sort, ascending=False)
 
     if shown.empty:
         st.warning("No players match. Raise the budget, lower the minutes, or allow more ownership.")
     else:
-        best = shown.iloc[0]
-        st.markdown(f'<h2 class="sec">Best value {POSITION_NAMES[pos]}s for {ui.price(budget)} or less</h2>'
-                    f'<p class="sub">Ranked by expected points over {N_GWS} ({WINDOW}) above what '
-                    f'a {POSITION_NAMES[pos]} at that price usually gets. Top pick: {ui.escape(best["web_name"])}, '
-                    f'{ui.signed(best["value"])} points above the line. Tap a card to see why.</p>',
-                    unsafe_allow_html=True)
-    if not shown.empty and transfers.open is not False:  # cards and chart only while this tab is open
-        left, right = st.columns([11, 9], gap="large")
+        by_value = t_sort == "value"
+        title = (f"Best value {POSITION_NAMES[pos]}s" if by_value else f"Most expected points: {POSITION_NAMES[pos]}s")
+        st.markdown(f'<h2 class="sec">{title} for {ui.price(budget)} or less</h2>', unsafe_allow_html=True,
+                    help=(f"**Value** is a player's expected points over {N_GWS} ({WINDOW}) minus what a "
+                          f"{POSITION_NAMES[pos]} at that price usually gets: the straight line through every "
+                          f"{POSITION_NAMES[pos]}'s price and expected points. Above zero beats the price.\n\n"
+                          "These are model estimates, not guarantees, so treat players within a point or so as a "
+                          "tie. How the model works is at the bottom of the page."))
+        st.markdown(f'<p class="sub">{len(shown)} {POSITION_NAMES[pos]}s match, ranked by '
+                    f'{"expected points above the price line" if by_value else "expected points"}, {WINDOW}. '
+                    'Tap a player for their card.</p>', unsafe_allow_html=True)
+    if not shown.empty and transfers.open is not False:  # cards only while this tab is open
+        def headline(r):
+            return ui.signed(r["value"]) if by_value else f"{r['xp_5']:.1f}"
+        label = "pts vs price" if by_value else f"pts {WINDOW}"
+        left, right = st.columns([10, 11], gap="large")
         with left:
-            cards(shown.head(5), lambda r: ui.signed(r["value"]), f"pts vs price, {WINDOW}")
+            st.markdown('<h3 class="kick" style="margin-top:4px">Top pick</h3>', unsafe_allow_html=True)
+            cards(shown.head(1), headline, f"{label}, {WINDOW}" if by_value else label, expanded=True)
         with right:
-            top = shown.head(15).iloc[::-1]
-            colour = np.where(top["value"] > 0, GOOD, OUTLINE)
-            fig = go.Figure(go.Scatter(
-                x=top["value"], y=[f"{n}  {ui.price(p)}" for n, p in zip(top["web_name"], top["price"])],
-                mode="markers", marker=dict(size=12, color=colour, line=dict(width=0)),
-                customdata=np.stack([top["xp_5"], top["value_fit"], top["team_short"]], axis=-1),
-                hovertemplate="%{y} · %{customdata[2]}<br>%{customdata[0]:.1f} expected pts, "
-                              "price predicts %{customdata[1]:.1f}<br>value %{x:+.1f}<extra></extra>"))
-            fig.add_vline(x=0, line=dict(color=REFERENCE, width=2))
-            fig.add_annotation(x=0, y=1.0, yref="paper", yanchor="bottom", text="what the price predicts",
-                               showarrow=False, font=dict(color=REFERENCE, size=12), xanchor="left", xshift=4)
-            fig.update_layout(
-                height=len(top) * 28 + 70, margin=dict(l=8, r=16, t=28, b=36),
-                paper_bgcolor=SURFACE, plot_bgcolor=SURFACE, showlegend=False,
-                font=dict(family="Barlow, Inter, sans-serif", color=TEXT2, size=13),
-                xaxis=dict(title=dict(text=f"Expected points above the price line, {WINDOW}", font=dict(size=12, color=TEXT3)),
-                           gridcolor=BORDER, zeroline=False, tickfont=dict(color=TEXT3), fixedrange=True),
-                yaxis=dict(gridcolor=BORDER, tickfont=dict(color=TEXT1, size=13), fixedrange=True, automargin=True),
-                hoverlabel=dict(bgcolor=RAISED, bordercolor=OUTLINE, font=dict(color=TEXT1, family="Barlow")),
-            )
-            st.markdown('<h2 class="sec" style="font-size:18px">How far ahead are they?</h2>', unsafe_allow_html=True)
-            st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
-            st.markdown(f'<p class="note">Top {len(top)} of {len(shown)} {POSITION_NAMES[pos]}s that match your filters. '
-                        'These are model estimates, not guarantees, so treat players close together as a tie.</p>',
-                        unsafe_allow_html=True)
+            rest = shown.iloc[1:10].to_dict("records")
+            if rest:
+                st.markdown('<h3 class="kick" style="margin-top:4px">Next best</h3>', unsafe_allow_html=True)
+                small = mini_cards(rest)
+                rows = [ui.rank_row(n, r, shirt(r), headline(r), label,
+                                    ui.run_chips(runs_by_team.get(r["team"], []), EVENTS, short_names), small[r["id"]])
+                        for n, r in enumerate(rest, start=2)]
+                st.markdown(f'<div class="rk-list">{"".join(rows)}</div>', unsafe_allow_html=True)
+                more = len(shown) - 1 - len(rest)
+                st.markdown(f'<p class="note">Fixtures: green easy, red hard; hover a chip for its difficulty.'
+                            + (f' {more} more in All players.' if more > 0 else '') + '</p>', unsafe_allow_html=True)
 
 # --- 3. MY TEAM --------------------------------------------------------------------------
-def shirt(p):
-    return data.shirt_url(p["team_code"], goalkeeper=p["position"] == "GKP")
-
-
 def show_team(t):
     entry, picks = t["entry"], t["picks"]
     if not picks:
@@ -453,8 +494,8 @@ def show_team(t):
 
         rows = [[tile(i) for i in xi if by_id.at[i, "position"] == pos] for pos in ("GKP", "DEF", "MID", "FWD")]
         st.markdown(ui.pitch(rows, [tile(i) for i in bench]), unsafe_allow_html=True)
-        st.markdown(f'<p class="note">The best XI and captain for GW{FIRST}. Numbers are expected points (doubled for '
-                    'the captain); a green outline means start this player. Tap a player for their card. Moves you have made for '
+        st.markdown(f'<p class="note">The best XI and captain for GW{FIRST}: expected points, doubled for the captain. '
+                    'A green outline means start this player. Tap a player for their card. Moves you have made for '
                     f'GW{FIRST} stay private until the deadline, so this is your GW{t["event"]} squad.'
                     + (f' Selling prices for players you have held since joining in GW{t["joined_event"]} use '
                        'that gameweek\'s price, so they can be £0.1m out.' if t["joined_event"] > 1 else '')
@@ -487,10 +528,12 @@ def show_team(t):
                     f'<div class="advice"><div class="dt-h">Line-up, GW{FIRST}</div>{line_text}</div>',
                     unsafe_allow_html=True)
 
-        st.markdown(f'<h2 class="sec" style="font-size:20px">Best transfers, {WINDOW}</h2>'
-                    '<p class="sub" style="margin-bottom:8px">Alternatives, not a plan: each is the swap that adds the '
-                    'most to your best XI and captain over the window. Selling prices come from your transfer '
-                    'history (you keep half of any rise).</p>', unsafe_allow_html=True)
+        st.markdown(f'<h2 class="sec" style="font-size:22px">Best transfers, {WINDOW}</h2>', unsafe_allow_html=True,
+                    help="Alternatives, not a plan: each is the single swap that adds the most to your best XI and "
+                         f"captain over {WINDOW}. With no free transfer a swap costs a 4-point hit, so it needs to gain "
+                         "well over 4 points to be worth it.")
+        st.markdown('<p class="sub" style="margin-bottom:8px">Selling prices come from your transfer history: you keep '
+                    'half of any rise.</p>', unsafe_allow_html=True)
         free = st.segmented_control("Free transfers you have", [0, 1, 2, 3, 4, 5], default=1, key="free_transfers",
                                     help="FPL doesn't make this public, so set it here.")
         free = 1 if free is None else free
@@ -552,8 +595,10 @@ def league_figures(stamp):
             charts.team_strength(teams, data.badge_url))
 
 
-def chart_heading(title, how):
-    st.markdown(f'<h3 class="ch">{title}</h3><p class="how">{how}</p>', unsafe_allow_html=True)
+def chart_heading(title, how, help=None):
+    """A chart's title (the finding or question), one line on how to read it, and the method behind a ?."""
+    st.markdown(f'<h3 class="ch">{title}</h3>', unsafe_allow_html=True, help=help)
+    st.markdown(f'<p class="how">{how}</p>', unsafe_allow_html=True)
 
 
 def plot(fig, empty):
@@ -571,10 +616,11 @@ def table_view(df, columns, config):
 
 with insights:
     st.markdown(f'<h2 class="sec">Insights, {WINDOW}</h2>'
-                '<p class="sub">Five charts, one question each. Hover or tap a point for details; every chart has '
-                'its numbers underneath.</p>', unsafe_allow_html=True)
-    ipos = st.segmented_control("Position for the first two charts", list(model.POSITIONS.values()), default="MID",
-                                key="ins_pos") or "MID"
+                '<p class="sub">Hover or tap a point for details. Every chart has its numbers underneath.</p>',
+                unsafe_allow_html=True)
+    st.markdown('<h3 class="kick" style="margin-top:8px">Players, by position</h3>', unsafe_allow_html=True)
+    ipos = st.segmented_control("Position", list(model.POSITIONS.values()), default="MID", key="ins_pos",
+                                required=True, label_visibility="collapsed") or "MID"
     # Streamlit reruns every tab on any click; the charts are only drawn while this tab is open
     if insights.open is not False:
         mine = MY_SQUAD
@@ -585,13 +631,16 @@ with insights:
         name_cfg = {"web_name": st.column_config.TextColumn("Player", pinned=True), "team_short": "Club",
                     "price": st.column_config.NumberColumn("Price", format="£%.1fm"),
                     "xp_5": st.column_config.NumberColumn(f"Pts {WINDOW}", format="%.1f")}
+        plural = f"{POSITION_NAMES[ipos]}s"
 
         c1, c2 = st.columns(2, gap="large")
         with c1:
             chart_heading("Who's worth the money?",
-                          f"Each dot is a {POSITION_NAMES[ipos]}. The cyan line is what the price usually buys; the "
-                          "further a dot sits above it, the better the value. Green: the five best."
-                          + (" Ringed in white: your squad." if mine else ""))
+                          f"The further above the teal line, the better the value. Green: the five best {plural}."
+                          + (" Ringed: your squad." if mine else ""),
+                          help=f"Each dot is a {POSITION_NAMES[ipos]}: price across, expected points over {WINDOW} up. "
+                               "The teal line is what the price usually buys, fitted through every player in the "
+                               "position. A dot's height above the line is its **value** score.")
             plot(value_fig, f"Value scores need {model.MIN_MINUTES_FOR_VALUE} minutes, so this chart fills in after "
                             "the first few gameweeks.")
             v = in_pos[in_pos["value"].notna()].sort_values("value", ascending=False)
@@ -599,21 +648,25 @@ with insights:
                        {**name_cfg, "value": st.column_config.NumberColumn("Above the line", format="%+.1f")})
         with c2:
             chart_heading("Differentials and traps",
-                          "Expected points against how many managers own the player. Green: high scorers few own, "
-                          "which can gain you ground in a mini-league. Red: widely owned but not expected to score. "
-                          "The lines mark 10% ownership and the top fifth for expected points.")
+                          "Green: scoring, rarely owned. Red: widely owned, not expected to score.",
+                          help="Expected points against how many managers own the player (log scale), for players "
+                               "with 270+ minutes. A differential can gain you ground in a mini-league; a trap costs "
+                               "you if you own it. The lines mark 10% ownership and the top fifth for expected "
+                               "points. Purple: the template, owned and scoring.")
             plot(own_fig, "Not enough minutes played yet to judge anyone here.")
             o = in_pos[in_pos["minutes"] >= 270].sort_values("xp_5", ascending=False)
             table_view(o, ["web_name", "team_short", "price", "xp_5", "selected_by_percent"],
                        {**name_cfg, "selected_by_percent": st.column_config.NumberColumn("Owned", format="%.1f%%")})
 
+        st.markdown('<h3 class="kick">The league</h3>', unsafe_allow_html=True)
         finish_fig, market_fig, team_fig = league_figures(loaded_at)
         c3, c4 = st.columns(2, gap="large")
         with c3:
-            chart_heading("Finishing: goals against chances",
-                          "Goals scored this season minus expected goals (xG), all positions, 450+ minutes. Finishing "
-                          "tends to even out: green players are scoring less than their chances suggest, red "
-                          "players more. Elite finishers can keep a small edge.")
+            chart_heading("Who's beating their chances?",
+                          "Goals minus expected goals (xG) this season, all positions, 450+ minutes.",
+                          help="Finishing tends to even out over a season: players scoring far more than their xG "
+                               "often cool off, and those scoring far less often pick up. Elite finishers can keep "
+                               "a small edge. Neither side is good or bad by itself, so the bars are not green or red.")
             plot(finish_fig, "No one has played 450 minutes yet.")
             f = players[players["minutes"] >= 450].assign(
                 diff=lambda d: d["goals_scored"] - d["expected_goals"].astype(float)).sort_values("diff")
@@ -621,9 +674,9 @@ with insights:
                        {**name_cfg, "goals_scored": "Goals", "expected_goals": st.column_config.NumberColumn("xG", format="%.1f"),
                         "diff": st.column_config.NumberColumn("Goals − xG", format="%+.1f")})
         with c4:
-            chart_heading(f"The market before GW{FIRST}",
-                          "Net transfers this gameweek: who managers are buying and selling. Big moves often come "
-                          "before a price change. Popular isn't the same as good, so check the value map too.")
+            chart_heading(f"The market before GW{FIRST}", "Net transfers this gameweek: who managers buy and sell.",
+                          help="Big moves often come before a price change. Popular isn't the same as good, so "
+                               "check the value map too.")
             plot(market_fig, "No transfers recorded for this gameweek yet.")
             m = players.assign(net=players["transfers_in_event"] - players["transfers_out_event"]).sort_values("net")
             table_view(m, ["web_name", "team_short", "price", "transfers_in_event", "transfers_out_event", "net"],
@@ -631,10 +684,10 @@ with insights:
                         "transfers_out_event": st.column_config.NumberColumn("Out", format="%d"),
                         "net": st.column_config.NumberColumn("Net", format="%+d")})
 
-        chart_heading("Team strength",
-                      "Attack across, defence up: the higher a badge, the fewer chances that team gives away. Top right "
-                      "is strong at both ends; the cyan cross is the league average. Expected goals per match this season, "
-                      "the numbers behind fixture difficulty.")
+        chart_heading("Team strength", "Right: more chances created. Up: fewer conceded. The teal cross is the "
+                      "league average.",
+                      help="Expected goals per match this season, for and against: the numbers behind fixture "
+                           "difficulty. Top right is strong at both ends.")
         plot(team_fig, "No matches played yet.")
         table_view(teams.sort_values("xg_for", ascending=False), ["name", "xg_for", "xg_against"],
                    {"name": "Club", "xg_for": st.column_config.NumberColumn("xG per match", format="%.2f"),
@@ -645,10 +698,12 @@ with captain:
     picks = players[(players["available"] >= 0.75) & (players["minutes"] >= model.MIN_MINUTES_FOR_VALUE)]
     picks = picks.sort_values("xp_next", ascending=False).head(6)
     doubles = runs[runs["event"] == FIRST].groupby("team").size()
-    st.markdown(f'<h2 class="sec">Captain picks for GW{FIRST}</h2>'
-                f'<p class="sub">Most expected points in GW{FIRST} alone, among players at least 75% likely to play. '
-                'Your captain scores double, so a high-owned pick protects your rank and a low-owned one can gain on '
-                'your rivals.</p>', unsafe_allow_html=True)
+    st.markdown(f'<h2 class="sec">Captain picks for GW{FIRST}</h2>', unsafe_allow_html=True,
+                help=f"Most expected points in GW{FIRST} alone, among players at least 75% likely to play. Your "
+                     "captain scores double, so a widely owned pick protects your rank and a rarely owned one can "
+                     "gain on your rivals.")
+    st.markdown(f'<p class="sub">Most expected points in GW{FIRST}, fit players only. Tap a card to see why.</p>',
+                unsafe_allow_html=True)
     if (doubles > 1).any():
         names = ", ".join(short_names[t] for t in doubles[doubles > 1].index)
         st.markdown(f'<p class="sub">Double gameweek for {ui.escape(names)}.</p>', unsafe_allow_html=True)
@@ -658,10 +713,12 @@ with captain:
 
 # --- 6. FIXTURES -------------------------------------------------------------------------
 with fixtures_tab:
-    st.markdown(f'<h2 class="sec">Fixture run, {WINDOW}</h2>'
-                '<p class="sub">Easiest run first. Difficulty is the opponent\'s strength from expected goals created '
-                'and allowed, adjusted for home and away: 1 easiest, 5 hardest. It comes from this model, not from '
-                'FPL\'s own rating.</p>', unsafe_allow_html=True)
+    st.markdown(f'<h2 class="sec">Fixture run, {WINDOW}</h2>', unsafe_allow_html=True,
+                help="Difficulty is the opponent's strength from expected goals created and allowed, adjusted for "
+                     "home and away: 1 easiest, 5 hardest. It comes from this model, not from FPL's own rating. A "
+                     "double gameweek counts in a team's favour.")
+    st.markdown('<p class="sub">Easiest run first. Green easy, red hard; solid chips are the extremes.</p>',
+                unsafe_allow_html=True)
     rows = []
     for t in teams.itertuples():
         tr = runs_by_team.get(t.id, [])
@@ -683,26 +740,23 @@ def fixture_cells(team):
     return out
 
 
-# Table cells can't have borders, so difficulty is a fill with dark text (docs/design-principles.md)
-DIFFICULTY_FILL = {1: GOOD, 2: "#8fe8b6", 4: "#ff8a8a", 5: BAD}
-
-
 def difficulty_css(level):
+    """Table cells can't have borders, so difficulty is a fill (fpl/theme.py); the digit is in the text."""
     if level is None or level != level:
         return f"color: {TEXT3}"
-    fill = DIFFICULTY_FILL.get(int(level))
-    return f"background-color: {fill}; color: {BG}; font-weight: 600" if fill else f"color: {TEXT2}"
+    cell = DIFFICULTY_CELL.get(int(level))
+    return f"background-color: {cell[0]}; color: {cell[1]}; font-weight: 600" if cell else f"color: {TEXT2}"
 
 
 def value_css(v):
     """Green above the price line, red below; within half a point of it is plain (no real difference)."""
     if v != v:
         return ""
-    return f"color: {GOOD}" if v >= 0.5 else f"color: {BAD_TEXT}" if v <= -0.5 else ""
+    return f"color: {GOOD_TEXT}; font-weight: 600" if v >= 0.5 else f"color: {BAD_TEXT}; font-weight: 600" if v <= -0.5 else ""
 
 
 def status_css(v):
-    return f"color: {BAD_TEXT}" if v == "Out" else f"color: {DOUBT}" if str(v).endswith("%") else ""
+    return f"color: {BAD_TEXT}" if v == "Out" else f"color: {DOUBT_TEXT}" if str(v).endswith("%") else ""
 
 
 def fixture_labels(team):
@@ -737,9 +791,11 @@ def open_compare(ids):
 
 pool = players[players["minutes"] > 0]
 with everyone:
-    st.markdown('<h2 class="sec">Scout every player</h2>'
-                '<p class="sub">Search by name or club, narrow it down, then sort any column. The bars show expected '
-                f'points in each gameweek of {WINDOW}, all on one scale, so a tall bar is a big week. Tick up to three '
+    st.markdown('<h2 class="sec">Scout every player</h2>', unsafe_allow_html=True,
+                help=f"The bars show expected points in each gameweek of {WINDOW}, all on one scale, so a tall bar is "
+                     "a big week. Value is green above the price line and red below it. Each gameweek's fixture is "
+                     "coloured by difficulty, 1 (green) to 5 (red).")
+    st.markdown('<p class="sub">Search, filter, sort any column. Click a name for the player card; tick up to three '
                 'rows to compare them.</p>', unsafe_allow_html=True)
     # Whole-pound bounds, so an hourly price change doesn't reset the slider
     lo, hi = float(np.floor(pool["price"].min())), float(np.ceil(pool["price"].max()))
@@ -840,7 +896,7 @@ with everyone:
                                                           color=charts.TEXT3,
                                                           help="Expected points in each gameweek, same scale for everyone"),
                 "xp_5": st.column_config.ProgressColumn(f"Pts {WINDOW}", format="%.1f", min_value=0,
-                                                        max_value=float(pool["xp_5"].max()), color=charts.TEXT2),
+                                                        max_value=float(pool["xp_5"].max()), color=TEXT1),
                 "xp_next": st.column_config.NumberColumn(f"Pts GW{FIRST}", format="%.1f"),
                 **{c: st.column_config.TextColumn(c,
                                                   help="Opponent, H home or A away, and difficulty from 1 (easy, green) to 5 (hard, red)")
@@ -885,10 +941,11 @@ def load_picks(ids):
 
 
 with compare:
-    st.markdown('<h2 class="sec">Compare players</h2>'
-                '<p class="sub">Up to three players side by side: the numbers, where their expected points come from, '
-                'their fixtures and what they have actually scored. Start from a quick pick, type names, or tick rows '
-                'in All players.</p>', unsafe_allow_html=True)
+    st.markdown('<h2 class="sec">Compare players</h2>', unsafe_allow_html=True,
+                help="The numbers, where each player's expected points come from, their fixtures and what they "
+                     "have actually scored. You can also tick rows in All players and press Compare.")
+    st.markdown('<p class="sub">Up to three players side by side. Start from a quick pick or type names.</p>',
+                unsafe_allow_html=True)
     by_id = pool.set_index("id")
     order = pool.sort_values("xp_5", ascending=False)["id"].tolist()
     if "h2h" not in st.session_state:  # start with the top two midfielders so the tab isn't empty
@@ -981,15 +1038,17 @@ with compare:
             st.markdown(ui.ticker(fx, EVENTS), unsafe_allow_html=True)
 
 # --- 9. FOOTER ---------------------------------------------------------------------------
-st.markdown(f"""<div class="footer">
-<p><b>How it works.</b> Each team's attack is its players' expected goals (xG) per match and its defence the xG its
-goalkeepers have faced. For every fixture in {WINDOW}, the model combines the two teams' strengths with home advantage, then
-scores each player with FPL's own rules: playing time, goals, assists, clean sheets, goals conceded, defensive
+st.divider()
+with st.expander("How it works"):
+    st.markdown(f"""Each team's attack is its players' expected goals (xG) per match and its defence the xG its
+goalkeepers have faced. For every fixture in {WINDOW}, the model combines the two teams' strengths with home advantage,
+then scores each player with FPL's own rules: playing time, goals, assists, clean sheets, goals conceded, defensive
 contributions, saves and bonus. Per-90 rates are pulled towards the position average for players with few minutes.
-<b>Value</b> is a player's expected points above a straight line fitted to price, separately for each position.</p>
-<p>Data from the public Fantasy Premier League API, refreshed hourly. Expected minutes use season totals, so players back from
-injury and new signings can be under-rated; check the card's last six gameweeks.</p>
-<p>Unofficial fan project, not affiliated with or endorsed by the Premier League or Fantasy Premier League. Player
-photos, club badges and data belong to their owners. Built by Rahib Mabsur Chowdhury ·
-<a href="https://github.com/rahibchy/fpl-moneyball">Source on GitHub</a></p>
-</div>""", unsafe_allow_html=True)
+
+**Value** is a player's expected points above a straight line fitted to price, separately for each position.
+
+Data from the public Fantasy Premier League API, refreshed hourly. Expected minutes use season totals, so players back
+from injury and new signings can be under-rated; check the card's last six gameweeks.""")
+st.markdown("""<div class="footer"><p>Unofficial fan project, not affiliated with or endorsed by the Premier League or
+Fantasy Premier League. Player photos, club badges and data belong to their owners. Built by Rahib Mabsur Chowdhury ·
+<a href="https://github.com/rahibchy/fpl-moneyball">Source on GitHub</a></p></div>""", unsafe_allow_html=True)

@@ -53,14 +53,16 @@ def test_ownership_map_uses_a_log_axis_and_semantic_groups():
     assert colours.get("Traps: owned, not scoring", charts.BAD) == charts.BAD
 
 
-def test_finishing_is_goals_minus_xg_with_green_for_below():
+def test_finishing_is_goals_minus_xg_in_neutral_tones():
     df = players()
     fig = charts.finishing(df, each=3)
     bar = fig.data[0]
     diffs = (df["goals_scored"] - df["expected_goals"]).sort_values()
     assert len(bar.x) == 6
     assert min(bar.x) == diffs.iloc[0] and max(bar.x) == diffs.iloc[-1]
-    assert all(c == (charts.BAD if v > 0 else charts.GOOD) for v, c in zip(bar.x, bar.marker.color))
+    assert all(c == (charts.ABOVE if v > 0 else charts.BELOW) for v, c in zip(bar.x, bar.marker.color))
+    assert not {charts.GOOD, charts.BAD} & set(bar.marker.color)               # no verdict: not green or red
+    assert [a.text for a in fig.layout.annotations] == ["← Fewer goals than chances", "More goals than chances →"]
 
 
 def test_market_uses_neutral_colours_and_compact_labels():

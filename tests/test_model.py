@@ -194,3 +194,17 @@ def test_no_game_no_haul_and_a_double_raises_the_ceiling(league):
     games = runs[runs["team"] == p["team"]].to_dict("records")
     assert model.haul_chance(p, []) == 0
     assert model.haul_chance(p, games * 2, at_least=6) > model.haul_chance(p, games, at_least=6)
+
+
+def test_simulation_matches_the_projection_for_part_timers():
+    """Defenders and keepers who often go off early: deductions, saves and defensive contributions
+    must average to fixture_points too, not only for 90-minute regulars."""
+    fixture = {"attack_mult": 1.1, "goals_against": 1.6, "shots_mult": 1.2}
+    base = {"xg_90": 0.08, "xa_90": 0.1, "saves_90": 0.0, "defensive_contribution_90": 11.0, "mins_per_start": 60,
+            "bonus_base_90": 0.1, "bonus_attack_90": 0.2, "available": 1.0, "start_share": 0.8,
+            "p_play": 0.85, "p_60": 0.4, "exp_minutes": 52.0}
+    for pos, extra in (("DEF", {}), ("GKP", {"saves_90": 3.2, "defensive_contribution_90": 0.0})):
+        p = {**base, **extra, "position": pos}
+        want = sum(model.fixture_points(p, fixture).values())
+        got = model.simulate_points(p, [fixture], n=200000, seed=3).mean()
+        assert abs(got - want) < 0.03, (pos, got, want)

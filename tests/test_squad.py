@@ -176,3 +176,12 @@ def test_best_swap_matches_my_team_and_respects_budget_and_clubs():
     assert (out, gain) == (options[100]["out"], pytest.approx(options[100]["gain"]))  # same number as My team
     assert sq.best_swap(squad, by_id.loc[101].to_dict() | {"id": 101}, bank=0.0) == (None, None)  # too dear
     assert sq.best_swap(squad, by_id.loc[103].to_dict() | {"id": 103}, bank=0.0) == (None, None)  # 4th from team 1
+
+
+def test_swap_blocker_tells_budget_from_the_club_limit():
+    mine = pd.DataFrame({"id": [1, 2, 3, 4], "position": ["MID", "DEF", "DEF", "DEF"], "team": [9, 5, 5, 5],
+                       "sell": [5.0, 4.0, 4.0, 4.0]})
+    cheap_club5 = {"position": "MID", "team": 5, "price": 5.0}
+    pricey = {"position": "MID", "team": 7, "price": 9.0}
+    assert sq.swap_blocker(mine, cheap_club5, bank=0.5) == "club"
+    assert sq.swap_blocker(mine, pricey, bank=0.5) == "budget"

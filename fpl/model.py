@@ -378,12 +378,12 @@ def build(static, fixtures, horizon=HORIZON):
 # --- The spread of outcomes ------------------------------------------------------------------
 def simulate_points(player, fixtures, n=20000, seed=0):
     """n simulated FPL scores for one player over the given fixtures (a gameweek: doubles add up), drawn
-    from the same pieces as fixture_points: whether he plays and for 60 minutes, goals and assists as
-    Poisson draws, his team's goals conceded as a Poisson draw (clean sheets and deductions), saves,
-    defensive contribution points, and bonus. Bonus follows the attacking returns (two for a goal, one
-    for an assist, one for a defender's or keeper's clean sheet, at most three), thinned or topped up
-    at random so its average matches the model's expected bonus. The average of the draws is close to
-    expected points; the spread is what a captain's ceiling needs."""
+    from the same pieces as fixture_points, with the same averages: whether he plays and for 60 minutes,
+    goals and assists as Poisson draws, his team's goals conceded as a Poisson draw (clean sheets and
+    deductions), saves, defensive contribution points (per start), and bonus. Bonus follows the
+    attacking returns (two for a goal, one for an assist, one for a defender's or keeper's clean sheet,
+    at most three), thinned or topped up at random so its average matches the model's expected bonus.
+    The average of the draws is expected points; the spread is what a captain's ceiling needs."""
     rng = np.random.default_rng(seed)
     pos = player["position"]
     total = np.zeros(n)
@@ -400,14 +400,18 @@ def simulate_points(player, fixtures, n=20000, seed=0):
         clean = full & (conceded == 0)
         pts = plays * 1.0 + full * 1.0 + goals * GOAL_POINTS[pos] + assists * ASSIST_POINTS
         pts += clean * CLEAN_SHEET_POINTS[pos]
+        # Deductions and saves count while he is on the pitch, so (like fixture_points) they scale with
+        # expected minutes: a draw for "on for this part of the match" given that he plays
+        on = plays & (rng.random(n) < share_if_playing)
         if pos in ("GKP", "DEF"):
-            pts -= full * (conceded // 2)
+            pts -= on * (conceded // 2)
         if pos == "GKP":
-            pts += plays * (rng.poisson(max(player["saves_90"] * f["shots_mult"] * share_if_playing, 0), n) // 3)
+            pts += on * (rng.poisson(max(player["saves_90"] * f["shots_mult"], 0), n) // 3)
         threshold = DC_THRESHOLD[pos]
-        if threshold and player["mins_per_start"] > 0:
+        if threshold and player["mins_per_start"] > 0 and p_play > 0:
             per_start = player["defensive_contribution_90"] * player["mins_per_start"] / 90
-            pts += 2 * (full & (rng.random(n) < poisson_at_least(per_start, threshold)))
+            starts = plays & (rng.random(n) < min(player["available"] * player["start_share"] / p_play, 1.0))
+            pts += 2 * (starts & (rng.random(n) < poisson_at_least(per_start, threshold)))
         # Bonus: tied to returns, then scaled to the model's expected bonus for this fixture
         bonus = np.minimum(2 * goals + assists + (clean if pos in ("GKP", "DEF") else 0), 3).astype(float)
         want = player["exp_minutes"] / 90 * max(player["bonus_base_90"] + player["bonus_attack_90"] * attack, 0.0)

@@ -275,8 +275,11 @@ def team_strength(teams, badge_url, width=960, height=420, badge_px=34):
     # width / 1.16 pixels. The gap leaves room for the badge and the short name under it.
     bx, by = spread(df["xg_for"], df["xg_against"], width / 1.16, height / 1.16, gap=badge_px + 18)
     label = df["short_name"] if "short_name" in df else df["name"]
+    # The short name sits under each badge as the trace's text, so a phone stylesheet can hide it where
+    # the plot is too narrow for labels (the badges shrink with the plot; the text would not)
     fig = go.Figure(go.Scatter(
-        x=bx, y=by, mode="markers", marker=dict(size=badge_px, color="rgba(0,0,0,0)"),
+        x=bx, y=by, mode="markers+text", marker=dict(size=badge_px, color="rgba(0,0,0,0)"),
+        text=[_e(s) for s in label], textposition="bottom center", textfont=dict(color=TEXT2, size=10),
         customdata=[f"<b>{_e(n)}</b><br>{f:.2f} xG per match<br>{a:.2f} xG conceded per match<br>"
                     "<i>(model estimate, steadied early in the season)</i>"
                     for n, f, a in zip(df["name"], df["xg_for"], df["xg_against"])],
@@ -286,8 +289,7 @@ def team_strength(teams, badge_url, width=960, height=420, badge_px=34):
     for code, x, y, short in zip(df["code"], bx, by, label):
         fig.add_layout_image(source=badge_url(code), x=x, y=y, xref="x", yref="y", sizex=sizex, sizey=sizey,
                              xanchor="center", yanchor="middle", layer="above")
-        fig.add_annotation(x=x, y=y, text=_e(short), showarrow=False, yshift=-(badge_px // 2 + 8),
-                           font=dict(color=TEXT2, size=10))
+
     mx, my = df["xg_for"].mean(), df["xg_against"].mean()
     fig.add_vline(x=mx, line=dict(color=REFERENCE, width=1))
     fig.add_hline(y=my, line=dict(color=REFERENCE, width=1))

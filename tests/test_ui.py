@@ -141,3 +141,6 @@ def test_compare_table_three_players_ties_and_gaps():
     assert 'class="up"' not in html and 'class="down"' not in html            # 32 minutes apart: no verdict
     html = ui.compare_table(mins, {}, ("#1", "#2"), [("Minutes", "minutes", str, True, 30)])
     assert 'class="up"' in html                                               # a gap that matters
+    prices = [card_row(id=1, code=1, price=6.5), card_row(id=2, code=2, price=6.2)]
+    html = ui.compare_table(prices, {}, ("#1", "#2"), [("Price", "price", str, False, 0.3)])
+    assert 'class="up"' in html                                               # £0.3m apart counts, despite floats

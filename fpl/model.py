@@ -191,9 +191,12 @@ def bonus_rates(p, regulars):
     """Expected bonus per 90 from a player's chances rather than the bonus they have won. Bonus already won
     carries the same finishing luck that xG removes from goals, so it is predicted instead: for each
     position, a straight-line fit across this season's regulars of bonus per 90 on expected attacking
-    points per 90 (xG and xA at FPL's points) and on defensive actions per 90 (saves for keepers).
+    points per 90 (xG and xA at FPL's points) and on defensive actions per 90; keepers on saves alone.
+    Slopes can't be negative (more chances never means less bonus): a variable whose slope comes out
+    negative is dropped and the line refitted. The intercept is left as fitted, so the fit stays centred on
+    the position's real average; the per-fixture total is floored at zero instead (see fixture_points).
     Returns (base, attack) per 90: the attack part is later scaled by each fixture's attack multiplier.
-    Falls back to the position's average bonus when there are too few regulars to fit."""
+    Falls back to the position's average bonus when there are fewer than 5 regulars to fit."""
     attack_raw = p["expected_goals_raw90"] * p["position"].map(GOAL_POINTS) + p["expected_assists_raw90"] * ASSIST_POINTS
     attack = p["xg_90"] * p["position"].map(GOAL_POINTS) + p["xa_90"] * ASSIST_POINTS
     gk = p["position"] == "GKP"
@@ -207,11 +210,19 @@ def bonus_rates(p, regulars):
         if len(y) < 5:
             base[rows] = float(y.mean()) if len(y) else 0.0
             continue
-        x1, x2 = attack_raw[fit_rows].to_numpy(dtype=float), other_raw[fit_rows.to_numpy()]
-        design = np.column_stack([np.ones_like(y), x1, x2])
-        _, b1, b2 = np.linalg.lstsq(design, y, rcond=None)[0]
-        b1, b2 = max(b1, 0.0), max(b2, 0.0)              # more chances never means less bonus
-        a = max(y.mean() - b1 * x1.mean() - b2 * x2.mean(), 0.0)
+        x = {"attack": attack_raw[fit_rows].to_numpy(dtype=float), "other": other_raw[fit_rows.to_numpy()]}
+        used = ["other"] if pos == "GKP" else ["attack", "other"]
+        slopes = {}
+        while used:                                      # non-negative least squares, for two variables
+            design = np.column_stack([np.ones_like(y)] + [x[k] for k in used])
+            fit = dict(zip(used, np.linalg.lstsq(design, y, rcond=None)[0][1:]))
+            negative = [k for k in used if fit[k] < 0]
+            if not negative:
+                slopes = fit
+                break
+            used.remove(min(negative, key=fit.get))
+        b1, b2 = slopes.get("attack", 0.0), slopes.get("other", 0.0)
+        a = y.mean() - b1 * x["attack"].mean() - b2 * x["other"].mean()
         base[rows] = a + b2 * other[rows.to_numpy()]
         att[rows] = b1 * attack[rows]
     return base, att
@@ -274,7 +285,7 @@ def fixture_points(player, fixture):
         # Deductions apply whenever the player is on the pitch, so scale by expected minutes
         "conceded": -share * expected_conceded_deduction(ga) if pos in ("GKP", "DEF") else 0.0,
         "saves": share * expected_floor(player["saves_90"] * fixture["shots_mult"], 3) if pos == "GKP" else 0.0,
-        "bonus": share * (player["bonus_base_90"] + player["bonus_attack_90"] * attack),
+        "bonus": share * max(player["bonus_base_90"] + player["bonus_attack_90"] * attack, 0.0),
         "defensive": 0.0,
     }
     threshold = DC_THRESHOLD[pos]

@@ -22,7 +22,7 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
 
 ## What's on the page
 
-- **Deadline bar.** The next gameweek, its deadline, a live countdown and how fresh the data is.
+- **Header band.** The next gameweek's deadline with the time left as the biggest number (updated each time the page refreshes), and how fresh the data is.
 - **Transfers.** One row of controls: position, budget, and rank by value for money or expected points (a *Filters* button holds a minutes floor, an ownership cap for differentials and "fit players only"). The top pick gets a full player card explaining where its points come from; the next nine follow as a ranked list with each player's fixtures as small chips. Tap any row for that player's card.
 - **Player cards.** Photo, club badge, price, value score, expected points, ownership, penalty and set-piece duties, availability flag and the next five fixtures as difficulty chips. Tap a card to see where its expected points come from, per-90 numbers, points and starts in the last six gameweeks, news, and FPL's price-change progress.
 - **My team.** Enter your FPL team ID to see your squad on a pitch with the best XI and captain for the next gameweek, how many expected points that adds over your current line-up, and the five single transfers that add the most over the next five gameweeks. Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a −4 hit. Tap any player on the pitch, or a name in the transfer list, for a small player card. The ID is kept in the page address, so you can bookmark it.
@@ -69,7 +69,7 @@ The model is in [`fpl/model.py`](fpl/model.py), with tests in [`tests/`](tests).
 - **Premier League light theme.** A light page with white cards, PL purple for text and anything you can tap, a purple header band with the deadline countdown, and one meaning per colour: green = in your favour, red = against you, amber = doubtful. All colours live in `fpl/theme.py` and were checked for contrast and colour blindness. Method notes sit behind ? icons so the pages stay clean.
 - **Fixture chips.** Green for easy, red for hard. The bright green and the red differ in lightness as well as hue, so colour-blind users can still tell them apart (checked with a colour-blindness simulator). Chips also use shape (solid, outlined or plain) and always print the number.
 - **Measured contrast.** All text meets WCAG contrast, and keyboard focus shows a lilac ring.
-- **Charts that say one thing.** Context in grey, only the few points that matter labelled (placed so labels never collide), thin marks and hairline grids. The Compare player colours (blue, gold, violet) stay clear of green and red. They were checked with a colour-blindness validator (worst colour-blind ΔE 13.3), and each chart has a table view.
+- **Charts that say one thing.** Context in grey, only the few points that matter labelled (placed so labels never collide), thin marks and hairline grids. The Compare player colours (blue, gold, plum) stay clear of green and red. They were checked on white with a colour-blindness validator (worst colour-blind ΔE 12.2), and each chart has a table view.
 - **Mobile first.** Filters sit in the page, not a sidebar that phones hide. Cards stack, and nothing scrolls sideways at 320 px.
 - **Fonts.** Barlow Condensed and Barlow (free, open licence), with tabular figures so numbers line up.
 

@@ -310,13 +310,13 @@ def run_chips(team_runs, events, short_names):
     return "".join(out)
 
 
-def rank_row(rank, p, shirt, headline, headline_label, chips, card=None, note=""):
+def rank_row(rank, p, shirt, headline, headline_label, chips, card=None, note="", level=False):
     """One row of a ranked list: rank, shirt, the name (the biggest text), club and price, the fixtures
     as small chips, and one number on the right, with an optional note under it (the other score).
-    card: the small player card that opens on a tap."""
+    card: the small player card that opens on a tap. level: too close to No. 1 to call, shown "=2"."""
     flag = availability_flag(p["status"], p.get("chance_of_playing_next_round"))
     pos = "pos" if headline.startswith("+") else ""
-    row = (f'<div class="rk"><span class="rk-n num">{rank}</span>'
+    row = (f'<div class="rk"><span class="rk-n num">{"=" if level else ""}{rank}</span>'
            f'<img src="{escape(shirt, quote=True)}" alt="" width="30" height="40" loading="lazy">'
            f'<div class="rk-main"><div class="rk-name"><b>{escape(p["web_name"])}</b>{flag}</div>'
            f'<div class="rk-meta"><span>{escape(p["team_short"])} · {num(price(p["price"]))}</span>{chips}</div></div>'

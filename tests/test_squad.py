@@ -164,3 +164,15 @@ def test_transfer_search_keeps_second_best_target_when_best_is_taken():
     outs = [o["out"] for o in options]
     assert 100 in ins and 104 in ins
     assert len(set(ins)) == len(ins) and len(set(outs)) == len(outs)
+
+
+def test_best_swap_matches_my_team_and_respects_budget_and_clubs():
+    squad = make_squad()
+    squad.loc[squad["id"].isin([3, 4]), "team"] = 1  # team 1 now has ids 1, 3, 4
+    pool = players_pool(squad)
+    options = {o["in"]: o for o in sq.transfer_options(squad, pool, bank=0.0, min_minutes=0)}
+    by_id = pool.set_index("id")
+    out, gain = sq.best_swap(squad, by_id.loc[100].to_dict() | {"id": 100}, bank=0.0)
+    assert (out, gain) == (options[100]["out"], pytest.approx(options[100]["gain"]))  # same number as My team
+    assert sq.best_swap(squad, by_id.loc[101].to_dict() | {"id": 101}, bank=0.0) == (None, None)  # too dear
+    assert sq.best_swap(squad, by_id.loc[103].to_dict() | {"id": 103}, bank=0.0) == (None, None)  # 4th from team 1

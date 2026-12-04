@@ -215,6 +215,27 @@ def transfer_options(squad, players, bank, score="xp_5", min_minutes=270, top=5,
     return options[:top]
 
 
+def best_swap(squad, cand, bank, score="xp_5"):
+    """Which of your players a candidate should replace, and what it adds: (out id, gain) over the window,
+    measured exactly as transfer_options measures it (squad strength: best XI + captain + a little bench),
+    so Transfers and My team never quote different numbers for the same swap. (None, None) if no sale in
+    that position pays for the candidate (selling price + bank) or the swap would break the club limit."""
+    clubs = squad["team"].value_counts()
+    rows = _rows(squad, score)
+    base = squad_strength(rows)
+    best = (None, None)
+    for out in squad[squad["position"] == cand["position"]].itertuples():
+        if cand["price"] > out.sell + bank + 1e-9:
+            continue
+        if clubs.get(cand["team"], 0) - (1 if out.team == cand["team"] else 0) >= MAX_PER_CLUB:
+            continue
+        kept = [r for r in rows if r[0] != out.id]
+        gain = squad_strength(kept + [(cand["id"], cand["position"], float(cand[score]))]) - base
+        if best[1] is None or gain > best[1]:
+            best = (int(out.id), gain)
+    return best
+
+
 def transfer_verdict(gain, free_transfers):
     """Plain advice for one transfer over the five-gameweek window."""
     if free_transfers >= 1:

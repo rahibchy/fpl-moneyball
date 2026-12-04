@@ -311,6 +311,8 @@ def track_record(stamp):
     static, fixtures = core()
     lives = data.fetch_live(backtest.finished_events(static))
     rep = backtest.replay(static, fixtures, lives)
+    if not rep.empty:
+        measured().update(backtest.tie_gaps(rep))
     if rep.empty:
         return rep, pd.DataFrame(), pd.DataFrame(), float("nan"), backtest.live_frame(lives)
     return (rep, backtest.scorecard(rep, static), backtest.calibration(rep), backtest.typical_error(rep),
@@ -400,6 +402,46 @@ def player_dialog(player_id):
           expanded=True)
 
 
+# --- Your team, loaded once before the tabs (My team shows it; Transfers and Insights use it) ----------
+def team_id_now():
+    """The team ID in the box, or in the address on the first visit."""
+    raw = st.session_state.get("team_id")
+    return str(st.query_params.get("team", "") if raw is None else raw).strip()
+
+
+TEAM_ID = team_id_now()
+TEAM, TEAM_ERROR = None, None
+if TEAM_ID and not (TEAM_ID.isascii() and TEAM_ID.isdigit()):
+    TEAM_ERROR = "format"
+elif TEAM_ID:
+    try:
+        TEAM = fetch_team(TEAM_ID)
+    except data.TeamNotFound:
+        TEAM_ERROR = "missing"
+    except requests.RequestException as error:
+        TEAM_ERROR = error.__class__.__name__
+MY_SQ, MY_BANK = None, 0.0  # your squad with selling prices, and your bank, when a team is loaded
+if TEAM and TEAM["picks"]:
+    try:
+        MY_SQ = squad.squad_table(TEAM["picks"]["picks"], all_players, TEAM["transfers"], TEAM["history"],
+                                  TEAM["joined_prices"])
+        MY_BANK = TEAM["picks"]["entry_history"]["bank"] / 10
+    except Exception:  # My team reports it; Transfers just works without the team
+        logging.getLogger(__name__).exception("Squad table failed for team %s", TEAM_ID)
+        MY_SQ = None
+
+
+@st.cache_resource
+def measured():
+    """Numbers the replay measures (how close is too close to call), shared by every visitor on this
+    server. Empty until the replay has run; fpl/backtest.py holds the values measured when it was written."""
+    return {}
+
+
+def tie_rule():
+    return {**backtest.TIE_DEFAULTS, **measured()}
+
+
 # A link with ?team= opens on My team. Fixed for the session: a changing default would reset the tabs.
 st.session_state.setdefault("start_tab", "My team" if st.query_params.get("team") else "Transfers")
 transfers, my_team, insights, captain, fixtures_tab, everyone, compare = st.tabs(
@@ -427,15 +469,25 @@ with transfers:
     lo, hi = float(in_pos["price"].min()), float(in_pos["price"].max())
     # One remembered budget per position. Streamlit forgets a widget's state when the widget isn't drawn
     # with the same bounds, so the remembered value lives under a separate key and is copied into the slider.
-    saved = f"_budget_{pos}"
-    state["budget_slider"] = min(max(state.get(saved, hi), lo), hi)
+    owned = MY_SQ[MY_SQ["position"] == pos] if MY_SQ is not None else None
+    weakest = owned.sort_values("xp_5").iloc[0] if owned is not None and len(owned) else None
+    # With your team loaded, the budget starts at your bank plus what your lowest-projected player in the
+    # position sells for; it is remembered per position and per team
+    start_budget = round(MY_BANK + weakest["sell"], 1) if weakest is not None else hi
+    saved = f"_budget_{pos}_{TEAM_ID if weakest is not None else ''}"
+    state["budget_slider"] = min(max(state.get(saved, start_budget), lo), hi)
 
     def remember_budget(key=saved):
         state[key] = state["budget_slider"]
 
     with c2:
         budget = st.slider("Most you can spend", lo, hi, step=0.1, format="£%.1fm", key="budget_slider",
-                           on_change=remember_budget, help="Your bank plus the selling price of the player going out.")
+                           on_change=remember_budget,
+                           help=(f"Starts at your bank ({ui.price(MY_BANK)}) plus what {weakest['web_name']}, your "
+                                 f"lowest-projected {POSITION_NAMES[pos]}, sells for ({ui.price(weakest['sell'])})."
+                                 if weakest is not None else
+                                 "Your bank plus the selling price of the player going out. Enter your team ID "
+                                 "in My team and this starts from your real budget."))
     with c3:
         t_sort = st.segmented_control("Rank by", list(TRANSFER_SORTS), format_func=TRANSFER_SORTS.get, default="xp_5",
                                       key="t_sort", required=True,
@@ -459,6 +511,8 @@ with transfers:
                    & (in_pos["selected_by_percent"] <= max_owned) & in_pos["value"].notna()]
     if fit_only:
         shown = shown[shown["available"] >= 1]
+    if MY_SQ is not None:
+        shown = shown[~shown["id"].isin(MY_SQ["id"])]  # you can't buy a player you own
     shown = shown.sort_values(t_sort, ascending=False)
 
     if shown.empty:
@@ -471,28 +525,57 @@ with transfers:
                           f"**Value** is a player's expected points minus what a "
                           f"{POSITION_NAMES[pos]} at that price usually gets: the straight line through every "
                           f"{POSITION_NAMES[pos]}'s price and expected points. Above zero beats the price.\n\n"
-                          "These are model estimates, not guarantees, so treat players within a point or so as a "
-                          "tie. How the model works is at the bottom of the page."))
+                          "These are model estimates, not guarantees: a row marked = is too close to No. 1 to call, "
+                          "going by how the model's past projections turned out (Insights, How good is the model?). "
+                          "How the model works is at the bottom of the page."))
         st.markdown(f'<p class="sub">{len(shown)} {POSITION_NAMES[pos]}s match, ranked by '
-                    f'{"expected points above the price line" if by_value else "expected points"}, {WINDOW}. '
+                    f'{"expected points above the price line" if by_value else "expected points"}, {WINDOW}'
+                    f'{", leaving out those you own" if MY_SQ is not None else ""}. '
                     'Tap a player for their card.</p>', unsafe_allow_html=True)
     if not shown.empty and transfers.open is not False:  # cards only while this tab is open
         def headline(r):
             return ui.signed(r["value"]) if by_value else f"{r['xp_5']:.1f}"
         label = "pts vs price" if by_value else f"pts {WINDOW}"
+        names = dict(zip(all_players["id"], all_players["web_name"]))
+
+        def swap_note(r):
+            """With your team loaded: who this player replaces and what the swap adds (as on My team)."""
+            out, gain = squad.best_swap(MY_SQ, r, MY_BANK)
+            if out is None:
+                return "over your budget"
+            return f"{ui.signed(gain)} for {names.get(out, '?')}"
+
+        # Players too close to No. 1 to call, by the model's own replayed record
+        ties = tie_rule()
+        top_score = float(shown.iloc[0][t_sort])
         left, right = st.columns([10, 11], gap="large")
         with left:
             st.markdown('<h3 class="kick" style="margin-top:4px">Top pick</h3>', unsafe_allow_html=True)
+            if MY_SQ is not None:
+                out, gain = squad.best_swap(MY_SQ, shown.iloc[0], MY_BANK)
+                st.markdown(f'<p class="note" style="margin:0 0 8px">'
+                            + (f'Replacing <b>{ui.escape(names.get(out, "?"))}</b> adds <b>{ui.signed(gain)}</b> '
+                               f'expected points to your squad over {WINDOW} (best XI and captain, as on My team).'
+                               if out is not None else "Over your budget: no sale in this position pays for him.")
+                            + '</p>', unsafe_allow_html=True)
             cards(shown.head(1), headline, f"{label}, {WINDOW}" if by_value else label, expanded=True)
         with right:
             rest = shown.iloc[1:10].to_dict("records")
             if rest:
                 st.markdown('<h3 class="kick" style="margin-top:4px">Next best</h3>', unsafe_allow_html=True)
                 small = mini_cards(rest)
+                level = [top_score - float(r[t_sort]) < ties["window"] for r in rest]
+                if any(level):
+                    st.markdown(f'<p class="note" style="margin:0 0 6px"><b>=</b> level with No. 1: within '
+                                f'{ties["window"]:.0f} pts over {WINDOW}. In the model\'s replay of this '
+                                f'season, pairs that close finished in the projected order only '
+                                f'{ties["window_acc"]:.0%} of the time.</p>', unsafe_allow_html=True)
                 rows = [ui.rank_row(n, r, shirt(r), headline(r), label,
                                     ui.run_chips(runs_by_team.get(r["team"], []), EVENTS, short_names), small[r["id"]],
-                                    note=f'{r["xp_5"]:.1f} pts' if by_value else f'value {ui.signed(r["value"])}')
-                        for n, r in enumerate(rest, start=2)]
+                                    note=(swap_note(r) if MY_SQ is not None else
+                                          f'{r["xp_5"]:.1f} pts' if by_value else f'value {ui.signed(r["value"])}'),
+                                    level=lv)
+                        for n, (r, lv) in enumerate(zip(rest, level), start=2)]
                 st.markdown(f'<div class="rk-list">{"".join(rows)}</div>', unsafe_allow_html=True)
                 more = len(shown) - 1 - len(rest)
                 st.markdown(f'<p class="note">Fixtures: green easy, red hard; hover a chip for its difficulty.'
@@ -686,21 +769,22 @@ with my_team:
     with c1:
         team_id = st.text_input("FPL team ID", value=st.query_params.get("team", ""), max_chars=10,
                                 placeholder="e.g. 1234567", key="team_id").strip()
-    if team_id and not (team_id.isascii() and team_id.isdigit()):
+    if TEAM_ERROR == "format":
         st.warning("A team ID is a number, such as 1234567.")
         if "team" in st.query_params:
             del st.query_params["team"]
-    elif team_id:
-        st.query_params["team"] = team_id  # so the page can be bookmarked with your team
-        try:
-            MY_SQUAD = show_team(fetch_team(team_id))
-        except data.TeamNotFound:
-            st.warning(f"There's no FPL team with ID {team_id}. Check the number in your Points page address.")
+    elif TEAM_ERROR == "missing":
+        st.warning(f"There's no FPL team with ID {TEAM_ID}. Check the number in your Points page address.")
+        if "team" in st.query_params:
             del st.query_params["team"]  # so a reload or a shared link doesn't open on the same error
-        except requests.RequestException as error:
-            st.error(f"Couldn't load that team from FPL just now ({error.__class__.__name__}). Try again in a minute.")
+    elif TEAM_ERROR:
+        st.error(f"Couldn't load that team from FPL just now ({TEAM_ERROR}). Try again in a minute.")
+    elif TEAM:
+        st.query_params["team"] = TEAM_ID  # so the page can be bookmarked with your team
+        try:
+            MY_SQUAD = show_team(TEAM)
         except Exception:  # one unusual team must not take down the tabs below
-            logging.getLogger(__name__).exception("My team failed for team %s", team_id)
+            logging.getLogger(__name__).exception("My team failed for team %s", TEAM_ID)
             st.error("Something in this team's data didn't fit what the page expects, so it can't be shown. "
                      "The other tabs still work.")
     elif "team" in st.query_params:

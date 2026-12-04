@@ -287,3 +287,26 @@ def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, windo
             f'<div class="tr-gain"><b class="num">{escape(signed(gain))}</b><span>pts {escape(window)}</span></div>'
             f'<div class="tr-foot">{escape(verdict)} · {num(price(bank_after))} left in the bank</div>'
             f'</div>')
+
+
+def compare_table(rows, photos, colors, stats):
+    """Up to three players side by side. stats: [(label, key, format, higher_is_better or None)]. The
+    leader on each row is bold white; the colour key under each photo matches the charts."""
+    head = "".join(
+        f'<th scope="col"><img src="{escape(photos.get(r["code"], ""), quote=True)}" alt="" width="56" height="72">'
+        f'<span class="cmp-key" style="background:{c}"></span>'
+        f'<b>{escape(r["web_name"])}</b><span>{escape(r["team_short"])} · {escape(r["position"])} · '
+        f'{num(price(r["price"]))}</span></th>' for r, c in zip(rows, colors))
+    body = []
+    for label, key, fmt, higher in stats:
+        values = [r.get(key) for r in rows]
+        real = [v for v in values if isinstance(v, (int, float)) and v == v]
+        best = ((max(real) if higher else min(real))
+                if higher is not None and len(real) > 1 and len(set(real)) > 1 else None)
+        cells = "".join(
+            f'<td class="{"lead" if best is not None and v == best else ""}">'
+            f'{num(fmt(v)) if isinstance(v, (int, float)) and v == v else escape(str(v or "–"))}</td>'
+            for v in values)
+        body.append(f'<tr><th scope="row">{escape(label)}</th>{cells}</tr>')
+    return (f'<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>{head}</tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table></div>')

@@ -115,6 +115,26 @@ def test_double_gameweek_beats_blank(league):
     assert fwd.loc[2, "xp_5"] > fwd.loc[4, "xp_5"]  # team 2 plays three times, team 4 once
 
 
+def test_per_gameweek_points_add_up(league):
+    meta, _, _, players = model.build(*league, horizon=2)
+    for r in players.itertuples():
+        assert len(r.xp_gws) == 2
+        assert sum(r.xp_gws) == pytest.approx(r.xp_5, abs=0.02)
+        assert r.xp_gws[0] == pytest.approx(r.xp_next, abs=0.01)
+    fwd = players[players["position"] == "FWD"].set_index("team")
+    assert 0.0 in fwd.loc[4, "xp_gws"]   # a blank gameweek is a zero, not a missing entry
+
+
+def test_finished_season_still_builds(league):
+    static, fixtures = league
+    for e in static["events"]:
+        e["is_next"], e["is_current"], e["finished"] = False, e["id"] == static["events"][-1]["id"], True
+    meta, _, runs, players = model.build(static, fixtures)
+    assert meta["next_event"] is None
+    assert runs.empty and (players["xp_5"] == 0).all()
+    assert all(v == [] for v in players["xp_gws"])
+
+
 def test_started_matches_count_as_played(league):
     """Player totals update live, so a kicked-off match must count even before FPL marks it finished."""
     static, fixtures = league

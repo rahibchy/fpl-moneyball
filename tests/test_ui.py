@@ -83,3 +83,12 @@ def test_transfer_row_shows_selling_price_and_escapes():
     assert "+8.6" in html and "£0.4m</span> left in the bank" in html
     assert "O&#x27;Brien &lt;b&gt;" in html
     assert "\n" not in html
+
+
+def test_compare_table_bolds_the_leader_and_escapes():
+    rows = [card_row(id=1, code=1, value=8.0, minutes=900), card_row(id=2, code=2, web_name="Kane", value=3.0, minutes=950)]
+    stats = [("Value", "value", ui.signed, True), ("Price", "price", ui.price, False), ("Owned", "selected_by_percent", ui.pct, None)]
+    html = ui.compare_table(rows, {1: "a.png"}, ("#111", "#222"), stats)
+    assert html.index('class="lead"') < html.index("+8.0") < html.index("+3.0")   # higher value leads
+    assert html.count('class="lead"') == 1                    # equal prices and "Owned" mark no leader
+    assert "O&#x27;Brien &lt;b&gt;" in html and "\n" not in html

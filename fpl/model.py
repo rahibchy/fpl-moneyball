@@ -253,26 +253,29 @@ def fixture_points(player, fixture):
 
 
 def expected_points(players, runs, first_event, horizon=HORIZON):
-    """Adds xp_next (next gameweek), xp_5 (next `horizon` gameweeks) and the parts of xp_5."""
+    """Adds xp_next (next gameweek), xp_5 (next `horizon` gameweeks), the parts of xp_5, and xp_gws:
+    expected points per gameweek of the window (doubles summed, blanks 0)."""
     out = players.copy()
     by_team = {team: g.to_dict("records") for team, g in runs.groupby("team")} if not runs.empty else {}
     part_names = ["appearance", "goals", "assists", "clean_sheet", "conceded", "saves", "bonus", "defensive"]
-    xp_next, xp_5, parts_5 = [], [], {k: [] for k in part_names}
+    # After GW38 there is no next gameweek: nothing to project, but the page must still load
+    events = [] if first_event is None else [e for e in range(first_event, first_event + horizon) if e <= 38]
+    xp_next, xp_5, xp_gws, parts_5 = [], [], [], {k: [] for k in part_names}
     for r in out.to_dict("records"):
         totals = dict.fromkeys(part_names, 0.0)
-        nxt = 0.0
+        per_gw = dict.fromkeys(events, 0.0)
         for f in by_team.get(r["team"], []):
             parts = fixture_points(r, f)
-            pts = sum(parts.values())
             for k in part_names:
                 totals[k] += parts[k]
-            if f["event"] == first_event:
-                nxt += pts
-        xp_next.append(nxt)
+            if f["event"] in per_gw:
+                per_gw[f["event"]] += sum(parts.values())
+        xp_next.append(per_gw.get(first_event, 0.0))
+        xp_gws.append([round(v, 2) for v in per_gw.values()])
         xp_5.append(sum(totals.values()))
         for k in part_names:
             parts_5[k].append(totals[k])
-    out["xp_next"], out["xp_5"] = xp_next, xp_5
+    out["xp_next"], out["xp_5"], out["xp_gws"] = xp_next, xp_5, xp_gws
     for k in part_names:
         out[f"xp5_{k}"] = parts_5[k]
     return out

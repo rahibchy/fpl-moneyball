@@ -236,7 +236,9 @@ def ticker(rows, events):
             f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def ticker_cells(team_runs, events, short_names):
+def ticker_cells(team_runs, events, short_names, key="difficulty"):
+    """One cell per gameweek of chips for a team. key: which rating colours them (difficulty,
+    att_difficulty or def_difficulty)."""
     by_event = {}
     for f in team_runs:
         by_event.setdefault(f["event"], []).append(f)
@@ -246,7 +248,7 @@ def ticker_cells(team_runs, events, short_names):
         if not games:
             cells.append(f'<td>{blank_chip(event)}</td>')
             continue
-        chips = "".join(chip(short_names.get(f["opponent"], "?"), f["home"], f["difficulty"]) for f in games)
+        chips = "".join(chip(short_names.get(f["opponent"], "?"), f["home"], f[key]) for f in games)
         cells.append(f'<td><div class="tk-cell">{chips}</div></td>')
     return "".join(cells)
 

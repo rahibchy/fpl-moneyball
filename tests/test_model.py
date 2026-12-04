@@ -164,3 +164,15 @@ def test_value_is_relative_within_position(league):
     for pos, group in scored.groupby("position"):
         if len(group) >= 5:
             assert abs(group["value"].mean()) < 1e-6  # residuals of a least-squares line average zero
+
+
+def test_attackers_and_defenders_get_their_own_difficulty(league):
+    static, fixtures = league
+    teams = model.team_table(static, fixtures)
+    runs = model.fixture_runs(fixtures, teams, first_event=11, horizon=1)
+    # Team 1 is strong at both ends: facing them is hard for attackers and for defenders
+    against_1 = runs[runs["opponent"] == 1].iloc[0]
+    assert against_1["att_difficulty"] >= 4 and against_1["def_difficulty"] >= 4
+    assert set(runs["att_difficulty"]) | set(runs["def_difficulty"]) <= {1, 2, 3, 4, 5}
+    assert model.attack_difficulty(1.0) == 3 and model.attack_difficulty(1.3) == 1 and model.attack_difficulty(0.7) == 5
+    assert model.defence_difficulty(1.0) == 3 and model.defence_difficulty(0.7) == 1 and model.defence_difficulty(1.3) == 5

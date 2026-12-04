@@ -91,7 +91,7 @@ def fixture_runs(fixtures, teams, first_event, horizon=HORIZON):
     """One row per team per upcoming fixture in gameweeks first_event .. first_event+horizon-1.
     Doubles give two rows in one gameweek; a blank gives none."""
     columns = ["team", "event", "opponent", "home", "attack_mult", "goals_against", "shots_mult", "opp_strength",
-               "kickoff_time", "difficulty"]
+               "kickoff_time", "difficulty", "att_difficulty", "def_difficulty"]
     if first_event is None:
         return pd.DataFrame(columns=columns)
     fx = pd.DataFrame(fixtures)
@@ -116,6 +116,8 @@ def fixture_runs(fixtures, teams, first_event, horizon=HORIZON):
     if runs.empty:
         return pd.DataFrame(columns=columns)
     runs["difficulty"] = runs["opp_strength"].map(difficulty)
+    runs["att_difficulty"] = runs["attack_mult"].map(attack_difficulty)
+    runs["def_difficulty"] = runs["shots_mult"].map(defence_difficulty)
     return runs.sort_values(["team", "event", "kickoff_time"]).reset_index(drop=True)
 
 
@@ -129,6 +131,27 @@ def difficulty(opp_strength):
     if opp_strength != opp_strength:  # NaN: no data to judge by, so call it average
         return 3
     return 1 + sum(opp_strength > cut for cut in DIFFICULTY_CUTS)
+
+
+# Each half of the overall rating on its own, for one side of the pitch. Both are 1.0 for an average
+# opponent on neutral ground; the cut-offs mirror DIFFICULTY_CUTS (about 7% and 20% either side).
+SIDE_CUTS = (0.80, 0.93, 1.07, 1.20)
+
+
+def attack_difficulty(attack_mult):
+    """For attackers: how leaky the opponent's defence is at that venue (attack_mult; above 1 means more
+    chances than usual). 1 = a defence that concedes 20%+ more than average, 5 = 20%+ less."""
+    if attack_mult != attack_mult:
+        return 3
+    return 1 + sum(attack_mult < cut for cut in reversed(SIDE_CUTS))
+
+
+def defence_difficulty(shots_mult):
+    """For defenders and keepers: how dangerous the opponent's attack is at that venue (shots_mult).
+    1 = an attack 20%+ below average, 5 = 20%+ above."""
+    if shots_mult != shots_mult:
+        return 3
+    return 1 + sum(shots_mult > cut for cut in SIDE_CUTS)
 
 
 # --- Players ------------------------------------------------------------------------------

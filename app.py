@@ -413,6 +413,7 @@ def shirt(p):
 
 
 TRANSFER_SORTS = {"xp_5": "Expected pts", "value": "Value"}
+DIFFICULTY_SIDES = {"difficulty": "Everyone", "att_difficulty": "Attackers", "def_difficulty": "Defenders"}
 
 with transfers:
     # One row of controls: position, budget, what to rank by, and the rarely changed filters behind a button
@@ -887,12 +888,19 @@ with fixtures_tab:
                      "double gameweek counts in a team's favour.")
     st.markdown('<p class="sub">Easiest run first. Green easy, red hard; solid chips are the extremes.</p>',
                 unsafe_allow_html=True)
+    side = st.segmented_control(
+        "Difficulty for", list(DIFFICULTY_SIDES), format_func=DIFFICULTY_SIDES.get, default="difficulty",
+        key="fx_side", required=True,
+        help="Everyone: the opponent's attack and defence together. Attackers: only how many chances the "
+             "opponent's defence gives away, which drives goals and assists. Defenders: only how dangerous the "
+             "opponent's attack is, which drives clean sheets and saves. A team can be easy for one and hard for "
+             "the other.") or "difficulty"
     rows = []
     for t in teams.itertuples():
         tr = runs_by_team.get(t.id, [])
-        avg = np.mean([f["difficulty"] for f in tr]) if tr else 0
+        avg = np.mean([f[side] for f in tr]) if tr else 0
         rows.append((t.short_name, data.badge_url(t.code), avg, len(tr),
-                     ui.ticker_cells(tr, EVENTS, short_names)))
+                     ui.ticker_cells(tr, EVENTS, short_names, key=side)))
     rows.sort(key=lambda r: (r[2] - 0.5 * (r[3] - len(EVENTS)), r[0]))  # extra games make a run better
     st.markdown(ui.ticker([(s, b, a, c) for s, b, a, _, c in rows], EVENTS), unsafe_allow_html=True)
 

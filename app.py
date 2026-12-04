@@ -314,10 +314,18 @@ def load():
     return meta, teams, runs, players, datetime.now(timezone.utc)
 
 
-@st.cache_data(ttl=3600, show_spinner="Replaying the model on every gameweek since GW1...")
-def track_record(stamp):
+def replay_key():
+    """What the replay depends on: which gameweeks have finished, and whether FPL has confirmed each one's
+    scores (bonus and corrections can land after a gameweek finishes). Past gameweeks don't change otherwise,
+    so the replay is redone when this changes, not every hour."""
+    return tuple((e["id"], bool(e.get("data_checked"))) for e in core()[0]["events"] if e.get("finished"))
+
+
+# A week as a safety net; in practice a new finished or confirmed gameweek gives a new key first
+@st.cache_data(ttl=7 * 24 * 3600, max_entries=2, show_spinner="Replaying the model on every gameweek since GW1...")
+def track_record(key):
     """The model re-run before every finished gameweek, against what happened (fpl/backtest.py).
-    stamp (the data time) refreshes it hourly. Returns (replay rows, per-gameweek scorecard,
+    key: replay_key(), so it is redone only when a gameweek finishes or its scores are confirmed. Returns (replay rows, per-gameweek scorecard,
     calibration, typical error, the per-gameweek stats it was scored on)."""
     static, fixtures = core()
     lives = data.fetch_live(backtest.finished_events(static))
@@ -592,7 +600,7 @@ with transfers:
             st.markdown('<h3 class="kick" style="margin-top:4px">Top pick</h3>', unsafe_allow_html=True)
             if MY_SQ is not None:
                 out, gain = squad.best_swap(MY_SQ, shown.iloc[0], MY_BANK)
-                st.markdown(f'<p class="note" style="margin:0 0 8px">'
+                st.markdown('<p class="note" style="margin:0 0 8px">'
                             + (f'Replacing <b>{ui.escape(names.get(out, "?"))}</b> adds <b>{ui.signed(gain)}</b> '
                                f'expected points to your squad over {WINDOW} (best XI and captain, as on My team).'
                                if out is not None else
@@ -624,7 +632,7 @@ with transfers:
                         for n, (r, lv) in enumerate(zip(rest, level), start=2)]
                 st.markdown(f'<div class="rk-list">{"".join(rows)}</div>', unsafe_allow_html=True)
                 more = len(shown) - 1 - len(rest)
-                st.markdown(f'<p class="note">Fixtures: green easy, red hard; hover a chip for its difficulty.'
+                st.markdown('<p class="note">Fixtures: green easy, red hard; hover a chip for its difficulty.'
                             + (f' {more} more in All players.' if more > 0 else '') + '</p>', unsafe_allow_html=True)
 
 # --- 3. MY TEAM --------------------------------------------------------------------------
@@ -763,7 +771,7 @@ def show_season(t):
     """The team's season: overall rank, and per gameweek what the model's line-up and captain from the
     same squad would have scored against what the team scored."""
     try:
-        rep, _, _, _, live = track_record(loaded_at)
+        rep, _, _, _, live = track_record(replay_key())
     except requests.RequestException:
         st.caption("Couldn't load past gameweeks from FPL just now, so your season isn't shown. Try again in a minute.")
         return
@@ -862,7 +870,7 @@ def show_track_record():
     before that deadline, against what happened."""
     st.markdown('<h3 class="kick">How good is the model?</h3>', unsafe_allow_html=True)
     try:
-        rep, card, cal, err, _ = track_record(loaded_at)
+        rep, card, cal, err, _ = track_record(replay_key())
     except requests.RequestException:
         st.info("Couldn't load past gameweeks from FPL just now, so the track record isn't shown. Try again in a "
                 "minute.")

@@ -75,6 +75,30 @@ def test_pitch_tile_doubles_captain_and_flags_doubts():
     assert "pt-flag out" in out
 
 
+def test_rank_row_puts_the_name_first_and_opens_a_card():
+    p = card_row(status="d", chance_of_playing_next_round=75)
+    runs = [{"event": 14, "opponent": 2, "home": True, "difficulty": 2},
+            {"event": 16, "opponent": 3, "home": False, "difficulty": 5}]
+    chips = ui.run_chips(runs, [14, 15, 16], {2: "LIV", 3: "MCI"})
+    assert chips.count('class="mf') == 3 and 'class="mf blank"' in chips      # GW15 is a blank
+    assert 'class="mf d2"' in chips and "LIV H" in chips and "MCI A" in chips
+    html = ui.rank_row(2, p, "s.png", "+3.4", "pts vs price", chips, card="<div>card</div>")
+    assert html.startswith('<details class="pop" name="rank">')
+    assert html.index("O&#x27;Brien &lt;b&gt;") < html.index("+3.4")         # name before the number
+    assert 'class="num pos"' in html and "75%" in html                        # green number, doubt flag
+    assert "\n" not in html
+
+
+def test_deadline_bar_makes_the_time_left_the_headline():
+    meta = {"next_event": 15, "next_deadline": "2026-12-06T11:00:00Z", "season": "2026/27"}
+    loaded = datetime(2026, 12, 4, 9, 30, tzinfo=timezone.utc)
+    html = ui.deadline_bar(meta, loaded, now=datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc))
+    assert "GW15 deadline" in html and ">2 d 1 h</span></span><span class=\"dl-when\">" in html
+    assert "Sun 06 Dec, 11:00 UTC" in html and "09:30" in html
+    late = ui.deadline_bar(meta, loaded, now=datetime(2026, 12, 7, tzinfo=timezone.utc))
+    assert ">Passed<" in late
+
+
 def test_transfer_row_shows_selling_price_and_escapes():
     out = card_row(sell=6.8)
     inn = card_row(web_name="Tavernier", team_short="BOU", price=6.9)

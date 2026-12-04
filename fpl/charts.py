@@ -1,9 +1,9 @@
 """Plotly figures for the Insights and All players tabs.
 
 Each builder takes plain DataFrames and returns a figure styled with the page's tokens
-(docs/design-principles.md): one colour, one meaning. Grey is context, green is in your favour,
-red is against you, cyan is a reference line, white is neutral emphasis (a white ring marks your
-own players). Marks are thin, grids are hairlines, and only the few points that matter get a label.
+(fpl/theme.py, docs/design-principles.md): one colour, one meaning. Grey is context, green is in
+your favour, red is against you, teal is a reference line, PL purple is neutral emphasis (a purple
+ring marks your own players). Marks are thin, grids are hairlines, and only the few points that matter get a label.
 Builders return None when there is nothing to draw (early season, an empty filter), so the page can
 say so instead of showing an empty box. Names from the API are escaped: Plotly renders some HTML.
 """
@@ -13,14 +13,10 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-BG, SURFACE, RAISED, BORDER, OUTLINE = "#1e0021", "#28002b", "#37003c", "#541e5d", "#87668a"
-TEXT1, TEXT2, TEXT3 = "#ffffff", "#d7ccd8", "#af99b1"
-GOOD, BAD, BAD_TEXT, REFERENCE = "#00ff87", "#ff3b3b", "#ff6b6b", "#05f0ff"
-# Three player colours for Compare: blue, gold, violet, chosen to stay clear of green and red (which mean
-# better and worse). Validated all-pairs on SURFACE (dataviz validate_palette.js, dark mode): worst colour-blind
-# ΔE 13.3, normal-vision ΔE 21.7, all above 4.5:1 contrast
-COMPARE = ("#2f7de1", "#d6a300", "#c89cff")
-FONT = "Barlow, Inter, system-ui, sans-serif"
+from .theme import (ABOVE, BELOW, BORDER, COMPARE, FONT, OUTLINE, RAISED, REFERENCE, SURFACE, TEXT1, TEXT2,
+                    TEXT3)
+from .theme import BAD_MARK as BAD
+from .theme import GOOD_MARK as GOOD
 
 
 def _e(text):
@@ -36,7 +32,7 @@ def _layout(fig, height, x_title=None, y_title=None, legend=True):
         showlegend=legend,
         legend=dict(orientation="h", x=0, y=1.02, xanchor="left", yanchor="bottom", font=dict(color=TEXT2, size=12),
                     bgcolor="rgba(0,0,0,0)", itemclick=False, itemdoubleclick=False),
-        hoverlabel=dict(bgcolor=RAISED, bordercolor=OUTLINE, font=dict(color=TEXT1, family=FONT, size=13)),
+        hoverlabel=dict(bgcolor=SURFACE, bordercolor=OUTLINE, font=dict(color=TEXT1, family=FONT, size=13)),
         dragmode=False,
     )
     axis = dict(gridcolor=BORDER, linecolor=BORDER, zeroline=False, fixedrange=True, automargin=True,
@@ -129,7 +125,7 @@ def value_map(pos_players, window, top=5):
 
 
 def ring_squad(fig, pos_players, mine, window):
-    """Ring your own players in white on a value map (added after caching, so the cached figure
+    """Ring your own players in purple on a value map (added after caching, so the cached figure
     doesn't depend on whose team is loaded)."""
     df = pos_players[pos_players["value"].notna() & pos_players["id"].isin(mine)]
     if len(df):
@@ -140,7 +136,7 @@ def ring_squad(fig, pos_players, mine, window):
 
 def ownership_map(pos_players, window, owned_line=10.0, top=5):
     """Ownership (log scale) against expected points. Differentials (low owned, high points) are
-    green, traps (high owned, low points) red, the template (high and high) white."""
+    green, traps (high owned, low points) red, the template (high and high) purple."""
     df = pos_players[pos_players["minutes"] >= 270].copy()
     if df.empty:
         return None
@@ -178,9 +174,9 @@ def ownership_map(pos_players, window, owned_line=10.0, top=5):
     return fig
 
 
-def _diverging(df, value_col, label_col, pos_color, neg_color, fmt, hover, height_per=26):
+def _diverging(df, value_col, label_col, pos_color, neg_color, fmt, hover, height_per=26, sides=None):
     """Horizontal bars either side of zero, biggest at the top of each side; value at the bar tip.
-    None when there are no bars to draw."""
+    sides: optional (left, right) words printed above each half. None when there are no bars to draw."""
     if df.empty:
         return None
     df = df.sort_values(value_col)
@@ -194,12 +190,18 @@ def _diverging(df, value_col, label_col, pos_color, neg_color, fmt, hover, heigh
     _layout(fig, max(220, len(df) * height_per + 60), legend=False)
     span = float(df[value_col].abs().max() or 1) * 1.5  # room for the value labels on a phone
     fig.update_xaxes(range=[-span, span], showticklabels=False, showgrid=False)
+    if sides:
+        fig.update_layout(margin=dict(t=34))
+        for x, anchor, text in [(-0.02, "right", sides[0]), (0.02, "left", sides[1])]:
+            fig.add_annotation(x=x * span, y=1, xref="x", yref="paper", yanchor="bottom", xanchor=anchor, text=text,
+                               showarrow=False, font=dict(color=TEXT3, size=12))
     fig.update_yaxes(tickfont=dict(color=TEXT1, size=13), showgrid=False)
     return fig
 
 
 def finishing(players, min_minutes=450, each=8):
-    """Goals minus expected goals this season: who is scoring above or below the chances they get."""
+    """Goals minus expected goals this season: who is scoring above or below the chances they get.
+    Two neutral tones, not green and red: beating your xG can be skill or luck, and it isn't a verdict."""
     df = players[(players["minutes"] >= min_minutes) & ((players["goals_scored"] > 0) | (players["expected_goals"] >= 1))]
     df = df.assign(diff=df["goals_scored"] - df["expected_goals"].astype(float))
     df = df[df["diff"].abs() >= 0.05]  # spot on: neither side
@@ -207,8 +209,8 @@ def finishing(players, min_minutes=450, each=8):
     pick = pick.assign(label=[f"{_e(n)}  {_e(t)}" for n, t in zip(pick["web_name"], pick["team_short"])])
     hover = [f"<b>{_e(n)}</b> · {_e(t)}<br>{g:.0f} goals from {x:.1f} xG" for n, t, g, x in
              zip(pick["web_name"], pick["team_short"], pick["goals_scored"], pick["expected_goals"])]
-    # Above their chances tends to cool off (against you if you buy now); below tends to pick up
-    return _diverging(pick, "diff", "label", BAD, GOOD, lambda v: f"{v:+.1f}".replace("-", "−"), hover)
+    return _diverging(pick, "diff", "label", ABOVE, BELOW, lambda v: f"{v:+.1f}".replace("-", "−"), hover,
+                      sides=("← Fewer goals than chances", "More goals than chances →"))
 
 
 def compact(n):

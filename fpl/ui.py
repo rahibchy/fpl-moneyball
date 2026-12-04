@@ -209,20 +209,19 @@ def price_note(p):
 
 # --- Page furniture -----------------------------------------------------------------------
 def deadline_bar(meta, loaded_at, now=None):
-    """One line: which gameweek, when the deadline is, how long is left, how fresh the data is."""
-    bits = [f'<span class="brand">FPL Moneyball</span>']
+    """The header band: the brand on the left; on the right the next deadline, with the time left as
+    the biggest number (the one thing every visit needs), and how fresh the data is."""
+    fresh = f'Data {num(f"{loaded_at:%H:%M}")} UTC · {escape(meta["season"])}'
+    brand = f'<div class="brand"><b>FPL Moneyball</b><span>Value for money from live FPL data · {fresh}</span></div>'
     if meta.get("next_deadline"):
         deadline = datetime.fromisoformat(meta["next_deadline"].replace("Z", "+00:00"))
         left = countdown(deadline, now)
-        when = f"{deadline:%a %d %b, %H:%M} UTC"
-        text = f'GW{meta["next_event"]} deadline <b>{num(when)}</b>'
-        if left:
-            text += f' · <b class="left">{num("in " + left)}</b>'
-        bits.append(f'<span>{text}</span>')
+        when = num(f"{deadline:%a %d %b, %H:%M} UTC")
+        dl = (f'<div class="dl"><span class="dl-label">GW{meta["next_event"]} deadline</span>'
+              f'<span class="dl-left">{num(left) if left else "Passed"}</span><span class="dl-when">{when}</span></div>')
     else:
-        bits.append('<span>Season finished</span>')
-    bits.append(f'<span class="fresh">Data {num(f"{loaded_at:%H:%M}")} UTC · {escape(meta["season"])}</span>')
-    return f'<div class="topbar">{"".join(bits)}</div>'
+        dl = '<div class="dl"><span class="dl-left">Season finished</span></div>'
+    return f'<div class="topbar">{brand}{dl}</div>'
 
 
 def ticker(rows, events):
@@ -285,6 +284,38 @@ def mini_fixtures(team_runs, event, short_names):
         return '<span class="mf blank">No match</span>'
     return "".join(f'<span class="mf d{f["difficulty"]}">{escape(short_names.get(f["opponent"], "?"))} '
                    f'({"H" if f["home"] else "A"})</span>' for f in games)
+
+
+def run_chips(team_runs, events, short_names):
+    """The window's fixtures as small chips, one per game, coloured like the big ones: 'LIV A'.
+    The hover gives the gameweek and difficulty; a blank gameweek is a dash."""
+    by_event = {}
+    for f in team_runs:
+        by_event.setdefault(f["event"], []).append(f)
+    out = []
+    for e in events:
+        games = by_event.get(e, [])
+        if not games:
+            out.append(f'<span class="mf blank" title="No match in GW{e}">–</span>')
+        for f in games:
+            opp = escape(short_names.get(f["opponent"], "?"))
+            venue = "H" if f["home"] else "A"
+            out.append(f'<span class="mf d{f["difficulty"]}" title="GW{e}: {opp} ({venue}), difficulty '
+                       f'{f["difficulty"]} of 5">{opp} {venue}</span>')
+    return "".join(out)
+
+
+def rank_row(rank, p, shirt, headline, headline_label, chips, card=None):
+    """One row of a ranked list: rank, shirt, the name (the biggest text), club and price, the fixtures
+    as small chips, and one number on the right. card: the small player card that opens on a tap."""
+    flag = availability_flag(p["status"], p.get("chance_of_playing_next_round"))
+    pos = "pos" if headline.startswith("+") else ""
+    row = (f'<div class="rk"><span class="rk-n num">{rank}</span>'
+           f'<img src="{escape(shirt, quote=True)}" alt="" width="30" height="40" loading="lazy">'
+           f'<div class="rk-main"><div class="rk-name"><b>{escape(p["web_name"])}</b>{flag}</div>'
+           f'<div class="rk-meta"><span>{escape(p["team_short"])} · {num(price(p["price"]))}</span>{chips}</div></div>'
+           f'<div class="rk-num"><b class="num {pos}">{escape(headline)}</b><span>{escape(headline_label)}</span></div></div>')
+    return pop(row, card, group="rank") if card else row
 
 
 def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, window, cards=(None, None)):

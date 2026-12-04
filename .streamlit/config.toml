@@ -1,14 +1,14 @@
-# Dovetail-style dark theme: near-black canvas, one cornflower-blue accent, Inter type, 8px corners.
+# Light Premier League theme (fpl/theme.py, docs/design-principles.md). PL purple is the interactive
+# colour, so green and red stay free to mean "in your favour" and "against you".
 [theme]
-base = "dark"
-primaryColor = "#6798ff"
-backgroundColor = "#0a0a0a"
-secondaryBackgroundColor = "#141414"
-textColor = "#ffffff"
-borderColor = "#1e1e1e"
+base = "light"
+primaryColor = "#37003c"
+backgroundColor = "#f5f2f6"
+secondaryBackgroundColor = "#f3eef4"
+textColor = "#37003c"
+borderColor = "#e4dce6"
 baseRadius = "8px"
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
-codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&display=swap"
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap"
 
 [client]
 toolbarMode = "viewer"

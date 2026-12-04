@@ -81,6 +81,27 @@ def test_team_strength_puts_the_best_defence_at_the_top():
     assert all(t.hovertemplate for t in fig.data)
 
 
+def test_keep_all_labels_every_point_even_in_a_crowd():
+    # five highlighted points inside a dense cloud: without keep_all some go unlabelled, with it none do
+    rng = np.random.default_rng(1)
+    cx, cy = rng.uniform(0, 10, 400), rng.uniform(0, 10, 400)
+    x, y, names = [2, 4, 5, 6, 8], [5, 5, 5, 5, 5], ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
+    loose, _ = charts.place_labels(x, y, names, cx, cy)
+    kept, _ = charts.place_labels(x, y, names, cx, cy, keep_all=True)
+    assert "" in loose and kept == names
+
+
+def test_badges_on_the_same_spot_are_spread_apart():
+    teams = pd.DataFrame({"name": ["City", "Bournemouth", "Leeds"], "short_name": ["MCI", "BOU", "LEE"],
+                          "code": [43, 91, 2], "xg_for": [1.80, 1.80, 1.20], "xg_against": [1.27, 1.28, 1.60]})
+    fig = charts.team_strength(teams, lambda c: f"https://x/{c}.svg")
+    (a, b) = [(i.x, i.y) for i in fig.layout.images][:2]
+    sx = 1000 / (max(i.x for i in fig.layout.images) - min(i.x for i in fig.layout.images))
+    sy = 380 / (max(i.y for i in fig.layout.images) - min(i.y for i in fig.layout.images))
+    assert ((a[0] - b[0]) * sx) ** 2 + ((a[1] - b[1]) * sy) ** 2 >= 30 ** 2   # no longer on top of each other
+    assert [x.text for x in fig.layout.annotations if x.text in ("MCI", "BOU", "LEE")] == ["MCI", "BOU", "LEE"]
+
+
 def test_comparison_charts_one_colour_per_player():
     rows = [{"id": 1, "web_name": "A", "xp_gws": [5, 4, 6]}, {"id": 2, "web_name": "B", "xp_gws": [3, 3, 3]}]
     fig = charts.compare_upcoming(rows, [14, 15, 16], {})

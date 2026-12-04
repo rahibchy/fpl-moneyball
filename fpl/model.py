@@ -9,9 +9,10 @@ on the page:
 2. Fixtures. For each upcoming match, a team's expected goals for and against come from its own
    strength, the opponent's, and home advantage. Fixture difficulty (1 easiest, 5 hardest) is the
    opponent's strength at that venue, on fixed cut-offs (DIFFICULTY_CUTS).
-3. Players. Per-90 rates (xG, xA, defensive contributions, saves, bonus) are pulled towards the
+3. Players. Per-90 rates (xG, xA, defensive contributions, saves) are pulled towards the
    position average in proportion to how few minutes a player has. Expected minutes come from
-   minutes per team match so far, times FPL's chance of playing.
+   minutes per team match so far, times FPL's chance of playing. Bonus comes from a player's
+   chances, not from the bonus they have already won (see bonus_rates).
 4. Expected points per fixture, using FPL scoring: appearance, goals, assists, clean sheets, goals
    conceded, defensive contribution points, saves and bonus.
 5. Value score: expected points over the next five gameweeks above what players at that price and
@@ -169,6 +170,7 @@ def player_table(static, teams):
 
     p["xg_90"], p["xa_90"] = p["expected_goals_90"], p["expected_assists_90"]
     p["xgi_90"] = p["xg_90"] + p["xa_90"]
+    p["bonus_base_90"], p["bonus_attack_90"] = bonus_rates(p, regulars)
     p["xgi_90_raw"] = p["expected_goals_raw90"] + p["expected_assists_raw90"]
 
     # Minutes: share of team matches started, minutes per start, and FPL's availability flag
@@ -183,6 +185,36 @@ def player_table(static, teams):
     p["p_play"] = p["available"] * (p["start_share"] + sub_share).clip(upper=1)
     p["set_pieces"] = [set_piece_label(r) for r in p.to_dict("records")]
     return p
+
+
+def bonus_rates(p, regulars):
+    """Expected bonus per 90 from a player's chances rather than the bonus they have won. Bonus already won
+    carries the same finishing luck that xG removes from goals, so it is predicted instead: for each
+    position, a straight-line fit across this season's regulars of bonus per 90 on expected attacking
+    points per 90 (xG and xA at FPL's points) and on defensive actions per 90 (saves for keepers).
+    Returns (base, attack) per 90: the attack part is later scaled by each fixture's attack multiplier.
+    Falls back to the position's average bonus when there are too few regulars to fit."""
+    attack_raw = p["expected_goals_raw90"] * p["position"].map(GOAL_POINTS) + p["expected_assists_raw90"] * ASSIST_POINTS
+    attack = p["xg_90"] * p["position"].map(GOAL_POINTS) + p["xa_90"] * ASSIST_POINTS
+    gk = p["position"] == "GKP"
+    other_raw = np.where(gk, p["saves_raw90"], p["defensive_contribution_raw90"])
+    other = np.where(gk, p["saves_90"], p["defensive_contribution_90"])
+    base, att = pd.Series(0.0, index=p.index), pd.Series(0.0, index=p.index)
+    for pos in POSITIONS.values():
+        fit_rows = regulars & (p["position"] == pos) & (p["minutes"] > 0)
+        rows = p["position"] == pos
+        y = p.loc[fit_rows, "bonus_raw90"].to_numpy(dtype=float)
+        if len(y) < 5:
+            base[rows] = float(y.mean()) if len(y) else 0.0
+            continue
+        x1, x2 = attack_raw[fit_rows].to_numpy(dtype=float), other_raw[fit_rows.to_numpy()]
+        design = np.column_stack([np.ones_like(y), x1, x2])
+        _, b1, b2 = np.linalg.lstsq(design, y, rcond=None)[0]
+        b1, b2 = max(b1, 0.0), max(b2, 0.0)              # more chances never means less bonus
+        a = max(y.mean() - b1 * x1.mean() - b2 * x2.mean(), 0.0)
+        base[rows] = a + b2 * other[rows.to_numpy()]
+        att[rows] = b1 * attack[rows]
+    return base, att
 
 
 def set_piece_label(r):
@@ -242,7 +274,7 @@ def fixture_points(player, fixture):
         # Deductions apply whenever the player is on the pitch, so scale by expected minutes
         "conceded": -share * expected_conceded_deduction(ga) if pos in ("GKP", "DEF") else 0.0,
         "saves": share * expected_floor(player["saves_90"] * fixture["shots_mult"], 3) if pos == "GKP" else 0.0,
-        "bonus": share * player["bonus_90"],
+        "bonus": share * (player["bonus_base_90"] + player["bonus_attack_90"] * attack),
         "defensive": 0.0,
     }
     threshold = DC_THRESHOLD[pos]

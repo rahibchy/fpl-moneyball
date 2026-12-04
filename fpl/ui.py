@@ -200,10 +200,10 @@ def price_note(p):
     parts = [f'Price {num(price(p["price"]))}']
     if since:
         parts.append(f'{num(signed_price(since))} since the season started')
-    progress = p.get("price_change_percent", 0)
-    if abs(progress) >= 70:
+    progress = p.get("price_change_percent", 0) or 0
+    if abs(progress) >= 70:  # FPL's transfer-pressure figure; 100 or more means a change is due
         direction = "rise" if progress > 0 else "fall"
-        parts.append(f"FPL's price predictor: {num(f'{abs(progress):.0f}%')} of the way to a {direction}")
+        parts.append(f"price {direction} likely soon" if abs(progress) >= 100 else f"price {direction} building")
     return f'<p class="price">{" · ".join(parts)}</p>'
 
 
@@ -260,14 +260,15 @@ def pitch_tile(p, shirt, fixture_html, captain=False, vice=False, changed=False)
         chance = p.get("chance_of_playing_next_round")
         flag = (f'<span class="pt-flag doubt">{num(f"{chance:.0f}%")}</span>'
                 if p["status"] == "d" and chance == chance and chance else '<span class="pt-flag out">Out</span>')
-    pts = p["xp_next"] * (2 if captain else 1)
+    # The tile shows the player's own expected points, the same number the advice quotes; the captain's
+    # carries "×2" rather than a doubled number that would not match anything else on the page
     title = escape(f"{p['first_name']} {p['second_name']}: {p['xp_next']:.1f} expected points"
-                   + (" (doubled as captain)" if captain else ""), quote=True)
+                   + (f", doubled as captain to {p['xp_next'] * 2:.1f}" if captain else ""), quote=True)
     cls = "pt changed" if changed else "pt"
     return (f'<div class="{cls}" title="{title}">'
             f'<div class="pt-shirt"><img src="{escape(shirt, quote=True)}" alt="" width="44" height="58">{band}{flag}</div>'
             f'<div class="pt-name">{escape(p["web_name"])}</div>'
-            f'<div class="pt-pts">{num(f"{pts:.1f}")}</div>'
+            f'<div class="pt-pts">{num(f"{p['xp_next']:.1f}")}{"<small> ×2</small>" if captain else ""}</div>'
             f'<div class="pt-fix">{fixture_html}</div></div>')
 
 
@@ -306,16 +307,18 @@ def run_chips(team_runs, events, short_names):
     return "".join(out)
 
 
-def rank_row(rank, p, shirt, headline, headline_label, chips, card=None):
+def rank_row(rank, p, shirt, headline, headline_label, chips, card=None, note=""):
     """One row of a ranked list: rank, shirt, the name (the biggest text), club and price, the fixtures
-    as small chips, and one number on the right. card: the small player card that opens on a tap."""
+    as small chips, and one number on the right, with an optional note under it (the other score).
+    card: the small player card that opens on a tap."""
     flag = availability_flag(p["status"], p.get("chance_of_playing_next_round"))
     pos = "pos" if headline.startswith("+") else ""
     row = (f'<div class="rk"><span class="rk-n num">{rank}</span>'
            f'<img src="{escape(shirt, quote=True)}" alt="" width="30" height="40" loading="lazy">'
            f'<div class="rk-main"><div class="rk-name"><b>{escape(p["web_name"])}</b>{flag}</div>'
            f'<div class="rk-meta"><span>{escape(p["team_short"])} · {num(price(p["price"]))}</span>{chips}</div></div>'
-           f'<div class="rk-num"><b class="num {pos}">{escape(headline)}</b><span>{escape(headline_label)}</span></div></div>')
+           f'<div class="rk-num"><b class="num {pos}">{escape(headline)}</b><span>{escape(headline_label)}</span>'
+           f'{f"<span class=rk-note>{num(escape(note))}</span>" if note else ""}</div></div>')
     return pop(row, card, group="rank") if card else row
 
 
@@ -339,21 +342,23 @@ def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, windo
 
 
 def compare_table(rows, photos, colors, stats):
-    """Up to three players side by side, FIFA style. stats: [(label, key, format, higher_is_better or None)].
-    On each row the best value is green with ▲ and the worst red with ▼ (the arrow keeps it readable
-    without colour); a middle value, a tie and rows with no better or worse stay plain. The colour key
-    under each photo matches the charts."""
+    """Up to three players side by side, FIFA style. stats: [(label, key, format, higher_is_better or None,
+    optional smallest gap that matters)]. On each row the best value is green with ▲ and the worst red with
+    ▼ (the arrow keeps it readable without colour); a middle value, a tie, a gap smaller than the one that
+    matters (1,048 against 1,080 minutes) and rows with no better or worse stay plain. The colour key under
+    each photo matches the charts."""
     head = "".join(
         f'<th scope="col"><img src="{escape(photos.get(r["code"], ""), quote=True)}" alt="" width="56" height="72">'
         f'<span class="cmp-key" style="background:{c}"></span>'
         f'<b>{escape(r["web_name"])}</b><span>{escape(r["team_short"])} · {escape(r["position"])} · '
         f'{num(price(r["price"]))}</span></th>' for r, c in zip(rows, colors))
     body = []
-    for label, key, fmt, higher in stats:
+    for label, key, fmt, higher, *rest in stats:
+        gap = rest[0] if rest else 0
         values = [r.get(key) for r in rows]
         real = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v]
         best = worst = None
-        if higher is not None and len(real) > 1:
+        if higher is not None and len(real) > 1 and max(real) - min(real) >= gap:
             hi, lo = max(real), min(real)
             best, worst = (fmt(hi), fmt(lo)) if higher else (fmt(lo), fmt(hi))
             if best == worst:  # equal as shown: no winner

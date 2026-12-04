@@ -45,8 +45,12 @@ def apply_filters(pool, query="", positions=(), clubs=(), price=None, availabili
         out = out[out["available"] >= 1]
     elif availability == "Fit or doubtful":
         out = out[out["available"] > 0]
-    out = out[(out["minutes"] >= min_minutes) & (out["selected_by_percent"] <= max_owned + 1e-9)
-              & (out["xp_5"] >= min_xp - 1e-9) & (out["form"] >= min_form - 1e-9)]
+    out = out[(out["minutes"] >= min_minutes) & (out["selected_by_percent"] <= max_owned + 1e-9)]
+    # A floor of zero means no floor: form goes negative after a red card or an own goal
+    if min_xp > 0:
+        out = out[out["xp_5"] >= min_xp - 1e-9]
+    if min_form > 0:
+        out = out[out["form"] >= min_form - 1e-9]
     if positive_value:
         out = out[out["value"] > 0]
     if set_pieces:

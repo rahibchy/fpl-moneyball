@@ -143,9 +143,10 @@ table.tk .tk-cell {{ display: flex; gap: 4px; justify-content: center; }}
 table.tk .chip {{ min-width: 46px; }}
 table.tk td.avg {{ color: {TEXT1}; font-weight: 600; }}
 /* Tabs */
-div[data-testid="stTabs"] button[role="tab"] p {{ font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; }}
-div[data-testid="stTabs"] button[role="tab"][aria-selected="false"] p {{ color: {TEXT2}; }}
-div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p {{ color: {TEXT1}; }}
+/* Streamlit 1.67 draws each tab as a div (data-testid stTab); its underline sits inside the tab, so the list can wrap */
+div[data-testid="stTabs"] [data-testid="stTab"] p {{ font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; }}
+div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="false"] p {{ color: {TEXT2}; }}
+div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"] p {{ color: {TEXT1}; }}
 .footer {{ color: {TEXT3}; font-size: 13px; margin-top: 12px; max-width: 860px; }}
 .footer p {{ font-size: 13px; color: {TEXT3}; margin: 0 0 8px; }}
 .footer a {{ color: {TEXT1}; }}
@@ -180,17 +181,21 @@ div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p {{ color: {
 .pt-pts {{ background: {RAISED}; color: {TEXT1}; font-weight: 600; font-size: 13px; line-height: 18px; }}
 .pt-fix {{ background: {SURFACE}; border-radius: 0 0 4px 4px; padding: 1px 0 3px; line-height: 16px; }}
 .pt.changed {{ border-radius: 5px; box-shadow: 0 0 0 3px {GOOD_FILL}; }}
-.mf {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 0 4px; border-radius: 3px; margin: 0 1px; color: {TEXT2}; white-space: nowrap; }}
+.mf {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 0 4px; border-radius: 3px; margin: 0 1px; color: {TEXT2}; white-space: nowrap;
+       box-shadow: inset 0 0 0 1px {BORDER}; }}
 .mf.d1 {{ background: {GOOD_FILL}; color: {ON_FILL}; }}
 .mf.d2 {{ color: {GOOD_TEXT}; background: {GOOD_TINT}; box-shadow: inset 0 0 0 1px {GOOD_MARK}; }}
 .mf.d4 {{ color: {BAD_TEXT}; background: {BAD_TINT}; box-shadow: inset 0 0 0 1px {BAD_FILL}; }}
 .mf.d5 {{ background: {BAD_FILL}; color: {ON_BRAND}; }}
-.mf.blank {{ color: {TEXT3}; }}
+.mf.blank {{ color: {TEXT3}; box-shadow: none; }}
+.pt-pts small {{ font-size: 10px; color: {TEXT3}; }}
 .bench {{ margin-top: 10px; background: #e9e1eb; border-radius: 12px; padding: 8px 4px 0; }}
 .bench-label {{ text-align: center; color: {TEXT2}; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; }}
 .advice {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 14px 16px; margin: 0 0 12px;
           box-shadow: 0 1px 2px {SHADOW}; }}
 .advice .dt-h {{ margin-top: 0; }}
+.advice-row {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 6px; }}
+.advice-row .advice {{ margin: 0 0 12px; }}
 .advice p {{ margin: 0 0 4px; color: {TEXT2}; font-size: 15px; }}
 .advice p b {{ color: {TEXT1}; }}
 .advice .gain {{ color: {GOOD_TEXT}; font-weight: 700; }}
@@ -230,6 +235,7 @@ details.pop[open] > summary .rk {{ background: {RAISED}; box-shadow: inset 3px 0
 .rk-num b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; line-height: 26px; color: {TEXT1}; }}
 .rk-num b.pos {{ color: {GOOD_TEXT}; }}
 .rk-num span {{ font-size: 11px; color: {TEXT3}; white-space: nowrap; }}
+.rk-num .rk-note {{ display: block; font-size: 12px; color: {TEXT2}; margin-top: 1px; }}
 /* Insights */
 h3.ch {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 21px; color: {TEXT1}; margin: 18px 0 0; padding: 0; }}
 p.how {{ color: {TEXT2}; font-size: 14px; margin: -14px 0 8px; }}
@@ -258,6 +264,12 @@ table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vert
   .topbar .brand b, .topbar .dl-left {{ font-size: 24px; line-height: 26px; }}
   .topbar .brand .tag {{ display: none; }}
   .topbar .dl {{ text-align: left; }}
+  .topbar {{ padding-right: 44px; }}
+  .advice-row {{ grid-template-columns: 1fr; gap: 0; }}
+  .kpis {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }}
+  .kpi {{ min-width: 0; }}
+  div[data-testid="stTabs"] [role="tablist"] {{ flex-wrap: wrap; column-gap: 12px; row-gap: 0; overflow-x: visible; }}
+  div[data-testid="stTabs"] [data-testid="stTab"] p {{ font-size: 17px; }}
   .pt {{ width: 66px; }}
   .pitch-row {{ gap: 2px; }}
   .pt-name {{ font-size: 12px; }}
@@ -373,7 +385,7 @@ def shirt(p):
     return data.shirt_url(p["team_code"], goalkeeper=p["position"] == "GKP")
 
 
-TRANSFER_SORTS = {"value": "Value", "xp_5": "Expected pts"}
+TRANSFER_SORTS = {"xp_5": "Expected pts", "value": "Value"}
 
 with transfers:
     # One row of controls: position, budget, what to rank by, and the rarely changed filters behind a button
@@ -397,11 +409,13 @@ with transfers:
         budget = st.slider("Most you can spend", lo, hi, step=0.1, format="£%.1fm", key="budget_slider",
                            on_change=remember_budget, help="Your bank plus the selling price of the player going out.")
     with c3:
-        t_sort = st.segmented_control("Rank by", list(TRANSFER_SORTS), format_func=TRANSFER_SORTS.get, default="value",
+        t_sort = st.segmented_control("Rank by", list(TRANSFER_SORTS), format_func=TRANSFER_SORTS.get, default="xp_5",
                                       key="t_sort", required=True,
-                                      help="Value for money: expected points above what the price usually buys. "
-                                           f"Expected points: the most points over {WINDOW}, whatever the price.")
-    t_sort = t_sort or "value"
+                                      help=f"Expected pts: the most points over {WINDOW} you can afford. Money you don't "
+                                           "spend scores nothing, so this is the one for a single transfer. Value: "
+                                           "points above what the price usually buys, for spreading a budget across "
+                                           "a squad.")
+    t_sort = t_sort or "xp_5"
     with c4:
         changed = ((state.get("min_minutes", model.MIN_MINUTES_FOR_VALUE) != model.MIN_MINUTES_FOR_VALUE)
                    + (state.get("max_owned", 100) != 100) + (not state.get("fit_only", True)))
@@ -423,9 +437,10 @@ with transfers:
         st.warning("No players match. Raise the budget, lower the minutes, or allow more ownership.")
     else:
         by_value = t_sort == "value"
-        title = (f"Best value {POSITION_NAMES[pos]}s" if by_value else f"Most expected points: {POSITION_NAMES[pos]}s")
+        title = f"Best value {POSITION_NAMES[pos]}s" if by_value else f"Best {POSITION_NAMES[pos]}s"
         st.markdown(f'<h2 class="sec">{title} for {ui.price(budget)} or less</h2>', unsafe_allow_html=True,
-                    help=(f"**Value** is a player's expected points over {N_GWS} ({WINDOW}) minus what a "
+                    help=(f"**Expected points** are over {N_GWS} ({WINDOW}), from this model. "
+                          f"**Value** is a player's expected points minus what a "
                           f"{POSITION_NAMES[pos]} at that price usually gets: the straight line through every "
                           f"{POSITION_NAMES[pos]}'s price and expected points. Above zero beats the price.\n\n"
                           "These are model estimates, not guarantees, so treat players within a point or so as a "
@@ -447,7 +462,8 @@ with transfers:
                 st.markdown('<h3 class="kick" style="margin-top:4px">Next best</h3>', unsafe_allow_html=True)
                 small = mini_cards(rest)
                 rows = [ui.rank_row(n, r, shirt(r), headline(r), label,
-                                    ui.run_chips(runs_by_team.get(r["team"], []), EVENTS, short_names), small[r["id"]])
+                                    ui.run_chips(runs_by_team.get(r["team"], []), EVENTS, short_names), small[r["id"]],
+                                    note=f'{r["xp_5"]:.1f} pts' if by_value else f'value {ui.signed(r["value"])}')
                         for n, r in enumerate(rest, start=2)]
                 st.markdown(f'<div class="rk-list">{"".join(rows)}</div>', unsafe_allow_html=True)
                 more = len(shown) - 1 - len(rest)
@@ -481,10 +497,36 @@ def show_team(t):
         '<div class="kpis">'
         f'<div class="kpi"><b class="num">{best_pts:.1f}</b><span>Expected pts GW{FIRST}, with the picks below</span></div>'
         f'<div class="kpi"><b class="num {"pos" if diff >= 0.05 else ""}">{ui.signed(diff)}</b>'
-        f'<span>vs your GW{t["event"]} line-up and captain</span></div>'
+        f'<span>Gain over keeping your GW{t["event"]} line-up and captain</span></div>'
         f'<div class="kpi"><b class="num">{ui.price(bank)}</b><span>In the bank</span></div>'
         f'<div class="kpi"><b class="num">{ui.price(sq["sell"].sum() + bank)}</b><span>Selling value plus bank</span></div>'
         '</div>', unsafe_allow_html=True)
+
+    def name(i):
+        return ui.escape(by_id.at[i, "web_name"])
+
+    def pts(i):
+        return by_id.at[i, "xp_next"] if i is not None else 0.0
+
+    if current_cap == cap:
+        cap_text = f"<p><b>{name(cap)}</b> is already your captain: {pts(cap):.1f} expected points.</p>"
+    else:
+        if picked_cap is not None and picked_cap != current_cap:
+            passes = f"to <b>{name(current_cap)}</b> ({pts(current_cap):.1f})" if current_cap else "to nobody"
+            was = f"Your captain <b>{name(picked_cap)}</b> won't play, so the armband passes {passes}: "
+        else:
+            was = f"You had <b>{name(current_cap)}</b> ({pts(current_cap):.1f}): " if current_cap else ""
+        cap_text = (f"<p>Captain <b>{name(cap)}</b>, {pts(cap):.1f} expected points; vice {name(vice)}.</p>"
+                    f'<p>{was}<span class="gain">{ui.signed(pts(cap) - pts(current_cap))}</span> '
+                    "points from the armband alone.</p>")
+    if bring_in:
+        line_text = (f"<p>Start <b>{', '.join(name(i) for i in bring_in)}</b>; bench "
+                     f"<b>{', '.join(name(i) for i in drop)}</b>.</p>")
+    else:
+        line_text = "<p>Your starting XI is already the best one.</p>"
+    st.markdown(f'<div class="advice-row"><div class="advice"><div class="dt-h">Captain, GW{FIRST}</div>{cap_text}</div>'
+                f'<div class="advice"><div class="dt-h">Line-up, GW{FIRST}</div>{line_text}</div></div>',
+                unsafe_allow_html=True)
 
     left, right = st.columns([10, 9], gap="large")
     with left:
@@ -498,7 +540,8 @@ def show_team(t):
 
         rows = [[tile(i) for i in xi if by_id.at[i, "position"] == pos] for pos in ("GKP", "DEF", "MID", "FWD")]
         st.markdown(ui.pitch(rows, [tile(i) for i in bench]), unsafe_allow_html=True)
-        st.markdown(f'<p class="note">The best XI and captain for GW{FIRST}: expected points, doubled for the captain. '
+        st.markdown(f'<p class="note">The best XI and captain for GW{FIRST}, with each player\'s expected points; '
+                    '×2 marks the captain, whose points count double. '
                     'A green outline means start this player. Tap a player for their card. Moves you have made for '
                     f'GW{FIRST} stay private until the deadline, so this is your GW{t["event"]} squad.'
                     + (f' Selling prices for players you have held since joining in GW{t["joined_event"]} use '
@@ -506,32 +549,6 @@ def show_team(t):
                     + '</p>', unsafe_allow_html=True)
 
     with right:
-        def name(i):
-            return ui.escape(by_id.at[i, "web_name"])
-
-        def pts(i):
-            return by_id.at[i, "xp_next"] if i is not None else 0.0
-
-        if current_cap == cap:
-            cap_text = f"<p><b>{name(cap)}</b> is already your captain: {pts(cap):.1f} expected points.</p>"
-        else:
-            if picked_cap is not None and picked_cap != current_cap:
-                passes = f"to <b>{name(current_cap)}</b> ({pts(current_cap):.1f})" if current_cap else "to nobody"
-                was = f"Your captain <b>{name(picked_cap)}</b> won't play, so the armband passes {passes}: "
-            else:
-                was = f"You had <b>{name(current_cap)}</b> ({pts(current_cap):.1f}): " if current_cap else ""
-            cap_text = (f"<p>Captain <b>{name(cap)}</b>, {pts(cap):.1f} expected points; vice {name(vice)}.</p>"
-                        f'<p>{was}<span class="gain">{ui.signed(pts(cap) - pts(current_cap))}</span> '
-                        "points from the armband alone.</p>")
-        if bring_in:
-            line_text = (f"<p>Start <b>{', '.join(name(i) for i in bring_in)}</b>; bench "
-                         f"<b>{', '.join(name(i) for i in drop)}</b>.</p>")
-        else:
-            line_text = "<p>Your starting XI is already the best one.</p>"
-        st.markdown(f'<div class="advice"><div class="dt-h">Captain, GW{FIRST}</div>{cap_text}</div>'
-                    f'<div class="advice"><div class="dt-h">Line-up, GW{FIRST}</div>{line_text}</div>',
-                    unsafe_allow_html=True)
-
         st.markdown(f'<h2 class="sec" style="font-size:22px">Best transfers, {WINDOW}</h2>', unsafe_allow_html=True,
                     help="Alternatives, not a plan: each is the single swap that adds the most to your best XI and "
                          f"captain over {WINDOW}. With no free transfer a swap costs a 4-point hit, so it needs to gain "
@@ -567,12 +584,15 @@ with my_team:
                                 placeholder="e.g. 1234567", key="team_id").strip()
     if team_id and not (team_id.isascii() and team_id.isdigit()):
         st.warning("A team ID is a number, such as 1234567.")
+        if "team" in st.query_params:
+            del st.query_params["team"]
     elif team_id:
         st.query_params["team"] = team_id  # so the page can be bookmarked with your team
         try:
             MY_SQUAD = show_team(fetch_team(team_id))
         except data.TeamNotFound:
             st.warning(f"There's no FPL team with ID {team_id}. Check the number in your Points page address.")
+            del st.query_params["team"]  # so a reload or a shared link doesn't open on the same error
         except requests.RequestException as error:
             st.error(f"Couldn't load that team from FPL just now ({error.__class__.__name__}). Try again in a minute.")
         except Exception:  # one unusual team must not take down the tabs below
@@ -655,7 +675,7 @@ with insights:
                        {**name_cfg, "value": st.column_config.NumberColumn("Above the line", format="%+.1f")})
         with c2:
             chart_heading("Differentials and traps",
-                          "Green: scoring, rarely owned. Red: widely owned, not expected to score.",
+                          "Green: top scorers few managers own. Red: widely owned, outside the top fifth.",
                           help="Expected points against how many managers own the player (log scale), for players "
                                "with 270+ minutes. A differential can gain you ground in a mini-league; a trap costs "
                                "you if you own it. The lines mark 10% ownership and the top fifth for expected "
@@ -714,9 +734,10 @@ with captain:
     if (doubles > 1).any():
         names = ", ".join(short_names[t] for t in doubles[doubles > 1].index)
         st.markdown(f'<p class="sub">Double gameweek for {ui.escape(names)}.</p>', unsafe_allow_html=True)
-    left, _ = st.columns([11, 9])
-    with left:
-        cards(picks, lambda r: f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}")
+    half = (len(picks) + 1) // 2
+    for col, part in zip(st.columns(2, gap="medium"), (picks.iloc[:half], picks.iloc[half:])):
+        with col:
+            cards(part, lambda r: f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}")
 
 # --- 6. FIXTURES -------------------------------------------------------------------------
 with fixtures_tab:
@@ -756,10 +777,11 @@ def difficulty_css(level):
 
 
 def value_css(v):
-    """Green above the price line, red below; within half a point of it is plain (no real difference)."""
+    """Green when clearly above the price line. Below it stays plain, not red: a straight line always puts
+    the best premium players below it, and they are often the right buy."""
     if v != v:
         return ""
-    return f"color: {GOOD_TEXT}; font-weight: 600" if v >= 0.5 else f"color: {BAD_TEXT}; font-weight: 600" if v <= -0.5 else ""
+    return f"color: {GOOD_TEXT}; font-weight: 600" if v >= 0.5 else f"color: {TEXT3}" if v <= -0.5 else ""
 
 
 def status_css(v):
@@ -796,11 +818,12 @@ def open_compare(ids):
     st.session_state["tab"] = "Compare"
 
 
-pool = players[players["minutes"] > 0]
+pool = players
 with everyone:
     st.markdown('<h2 class="sec">Scout every player</h2>', unsafe_allow_html=True,
                 help=f"The bars show expected points in each gameweek of {WINDOW}, all on one scale, so a tall bar is "
-                     "a big week. Value is green above the price line and red below it. Each gameweek's fixture is "
+                     "a big week. Value is green when clearly above the price line (premiums sit below it, which "
+                     "is not a bad sign). Each gameweek's fixture is "
                      "coloured by difficulty, 1 (green) to 5 (red).")
     st.markdown('<p class="sub">Search, filter, sort any column. Click a name for the player card; tick up to three '
                 'rows to compare them.</p>', unsafe_allow_html=True)
@@ -898,7 +921,8 @@ with everyone:
                 "price": st.column_config.NumberColumn("Price", format="£%.1fm"),
                 "value": st.column_config.NumberColumn(
                     "Value", format="%+.1f",
-                    help=f"Expected points {WINDOW} above (green) or below (red) what the price predicts"),
+                    help=f"Expected points {WINDOW} above or below what the price predicts. Green: clearly above. "
+                         "Premium players usually sit below the line and can still be the best buy."),
                 "xp_gws": st.column_config.BarChartColumn(f"Pts by GW, {WINDOW}", y_min=0, y_max=gw_max, width="medium",
                                                           color=charts.TEXT3,
                                                           help="Expected points in each gameweek, same scale for everyone"),
@@ -987,16 +1011,17 @@ with compare:
             r["status_text"] = "Fit" if s == "a" else f"{c:.0f}% chance" if s == "d" and c == c and c else "Out"
         photo = photos(tuple(r["code"] for r in rows))
         stats = [
-            ("Value", "value", ui.signed, True),
-            (f"Expected pts {WINDOW}", "xp_5", lambda v: f"{v:.1f}", True),
-            (f"Expected pts GW{FIRST}", "xp_next", lambda v: f"{v:.1f}", True),
-            ("Price", "price", ui.price, False),
-            ("Season points", "total_points", lambda v: f"{v:.0f}", True),
-            ("Form", "form", lambda v: f"{v:.1f}", True),
-            ("xG per 90", "expected_goals_raw90", lambda v: f"{v:.2f}", True),
-            ("xA per 90", "expected_assists_raw90", lambda v: f"{v:.2f}", True),
-            ("Defensive actions per 90", "defensive_contribution_raw90", lambda v: f"{v:.1f}", True),
-            ("Minutes", "minutes", lambda v: f"{v:,.0f}", True),
+            # (label, column, format, higher is better, smallest gap that counts as a real difference)
+            ("Value", "value", ui.signed, True, 1.0),
+            (f"Expected pts {WINDOW}", "xp_5", lambda v: f"{v:.1f}", True, 1.0),
+            (f"Expected pts GW{FIRST}", "xp_next", lambda v: f"{v:.1f}", True, 0.3),
+            ("Price", "price", ui.price, False, 0.3),
+            ("Season points", "total_points", lambda v: f"{v:.0f}", True, 5),
+            ("Form", "form", lambda v: f"{v:.1f}", True, 0.5),
+            ("xG per 90", "expected_goals_raw90", lambda v: f"{v:.2f}", True, 0.05),
+            ("xA per 90", "expected_assists_raw90", lambda v: f"{v:.2f}", True, 0.05),
+            ("Defensive actions per 90", "defensive_contribution_raw90", lambda v: f"{v:.1f}", True, 1.0),
+            ("Minutes", "minutes", lambda v: f"{v:,.0f}", True, 180),
             ("Owned", "selected_by_percent", ui.pct, None),
             ("Set pieces", "set_pieces", str, None),
             (f"Status, GW{FIRST}", "status_text", str, None),
@@ -1008,8 +1033,9 @@ with compare:
                              help="Open the full player card"):
                     player_dialog(r["id"])
         st.markdown(ui.compare_table(rows, photo, charts.COMPARE, stats), unsafe_allow_html=True)
-        st.markdown('<p class="note">Green ▲ is the best on each row and red ▼ the worst. For price, cheaper is '
-                    'better. Ownership, set pieces and status are not ranked.</p>', unsafe_allow_html=True)
+        st.markdown('<p class="note">Green ▲ is the best on each row and red ▼ the worst, when the gap is big enough '
+                    'to matter. For price, cheaper is better. Ownership, set pieces and status are not ranked.</p>',
+                    unsafe_allow_html=True)
         news = [f'<b>{ui.escape(r["web_name"])}</b>: {ui.escape(r["news"])}' for r in rows if r.get("news")]
         if news:
             st.markdown(f'<p class="note">{"<br>".join(news)}</p>', unsafe_allow_html=True)
@@ -1051,6 +1077,8 @@ with st.expander("How it works"):
 goalkeepers have faced. For every fixture in {WINDOW}, the model combines the two teams' strengths with home advantage,
 then scores each player with FPL's own rules: playing time, goals, assists, clean sheets, goals conceded, defensive
 contributions, saves and bonus. Per-90 rates are pulled towards the position average for players with few minutes.
+Bonus is predicted from a player's chances and defensive work, not from the bonus they have already won, which carries the
+same finishing luck as goals.
 
 **Value** is a player's expected points above a straight line fitted to price, separately for each position.
 

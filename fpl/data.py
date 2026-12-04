@@ -42,6 +42,40 @@ def fetch_histories(player_ids, workers=4):
         return dict(pool.map(one, player_ids))
 
 
+class TeamNotFound(Exception):
+    pass
+
+
+def fetch_team(team_id):
+    """Public data for one FPL team: entry summary, season history (with chips), transfer history,
+    and the picks that describe the squad going into the next deadline."""
+    from fpl import squad  # local import keeps data.py free of model code at import time
+
+    team_id = int(team_id)
+    try:
+        entry = get_json(f"entry/{team_id}/", timeout=15)
+    except requests.HTTPError as error:
+        if error.response is not None and error.response.status_code == 404:
+            raise TeamNotFound(team_id) from error
+        raise
+    history = get_json(f"entry/{team_id}/history/", timeout=15)
+    transfers = get_json(f"entry/{team_id}/transfers/", timeout=15)
+    event = squad.squad_event(entry, history)
+    picks = get_json(f"entry/{team_id}/event/{event}/picks/", timeout=15) if event else None
+    # A team that started after GW1 bought its first squad at that gameweek's prices
+    joined = entry.get("started_event") or 1
+    joined_prices = {}
+    if picks and joined > 1:
+        bought = squad.bought_prices(transfers, history)
+        held = [p["element"] for p in picks["picks"] if p["element"] not in bought]
+        for pid, rows in fetch_histories(held).items():
+            value = squad.price_at(rows, joined)
+            if value:
+                joined_prices[pid] = value
+    return {"entry": entry, "history": history, "transfers": transfers, "picks": picks, "event": event,
+            "joined_event": joined, "joined_prices": joined_prices}
+
+
 def resolve_photos(codes, workers=8):
     """{player code: photo URL}. Streamlit strips onerror handlers from HTML, so the fallback
     happens here: the current photo, then the older one, then FPL's own placeholder. Call it only

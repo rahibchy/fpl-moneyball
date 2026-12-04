@@ -62,3 +62,24 @@ def test_fixture_strip_marks_doubles_and_blanks():
     assert html.count('class="chip d') == 2
     assert "chip d2" in html and "chip d5" in html
     assert "chip blank" in html and "GW15" in html
+
+
+def test_pitch_tile_doubles_captain_and_flags_doubts():
+    p = card_row(xp_next=5.5, status="d", chance_of_playing_next_round=50.0)
+    html = ui.pitch_tile(p, "https://x/s.png", ui.mini_fixtures([], 14, {}), captain=True)
+    assert ">11.0<" in html and "doubled as captain" in html
+    assert 'class="band">C<' in html and "50%" in html
+    assert "O&#x27;Brien &lt;b&gt;" in html and "No match" in html
+    assert "\n" not in html
+    out = ui.pitch_tile(card_row(xp_next=0.0, status="i", chance_of_playing_next_round=0.0), "s.png", "")
+    assert "pt-flag out" in out
+
+
+def test_transfer_row_shows_selling_price_and_escapes():
+    out = card_row(sell=6.8)
+    inn = card_row(web_name="Tavernier", team_short="BOU", price=6.9)
+    html = ui.transfer_row(out, inn, 8.57, 0.4, "Use a free transfer", "a.png", "b.png", "GW14–18")
+    assert "sells for" in html and "£6.8m" in html and "£6.9m" in html
+    assert "+8.6" in html and "£0.4m</span> left in the bank" in html
+    assert "O&#x27;Brien &lt;b&gt;" in html
+    assert "\n" not in html

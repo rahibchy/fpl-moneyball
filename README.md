@@ -1,10 +1,12 @@
 # FPL Moneyball
 
-A live dashboard for Fantasy Premier League managers. It answers the three questions you have before each deadline: **who should I bring in for my budget, who should I captain, and whose fixtures are easiest?** It projects every player's expected points from the public FPL API, compares them with price, and refreshes every hour.
+A live dashboard for Fantasy Premier League managers. It answers the questions you have before each deadline: **who should I bring in for my budget, who should I captain, whose fixtures are easiest, and what should I do with my own team?** It projects every player's expected points from the public FPL API, compares them with price, and refreshes every hour.
 
 **[Open the live dashboard →](https://rahib-fpl-moneyball.streamlit.app)**
 
 ![Dashboard](docs/dashboard.png)
+
+![My team: pitch view, captain and transfer advice](docs/my-team.png)
 
 | | |
 |---|---|
@@ -17,6 +19,7 @@ A live dashboard for Fantasy Premier League managers. It answers the three quest
 - **Deadline bar.** The next gameweek, its deadline, a live countdown and how fresh the data is.
 - **Transfers.** Pick a position, set your budget (and optionally a minutes floor, an ownership cap for differentials, and "fit players only"). You get five player cards ranked by value and a chart showing how far ahead each player is.
 - **Player cards.** Photo, club badge, price, value score, expected points, ownership, penalty and set-piece duties, availability flag and the next five fixtures as difficulty chips. Tap a card to see where its expected points come from, per-90 numbers, points and starts in the last six gameweeks, news, and FPL's price-change progress.
+- **My team.** Enter your FPL team ID to see your squad on a pitch with the best XI and captain for the next gameweek, how many expected points that adds over your current line-up, and the five single transfers that add the most over the next five gameweeks. Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a −4 hit. The ID is kept in the page address, so you can bookmark it.
 - **Captain.** The six players with the most expected points in the next gameweek alone, among players at least 75% likely to play.
 - **Fixtures.** Every team's next five gameweeks, easiest run first, with doubles and blanks shown.
 - **All players.** A searchable, sortable table of everyone with minutes.
@@ -35,7 +38,11 @@ A live dashboard for Fantasy Premier League managers. It answers the three quest
    - clean sheets and goals conceded, from a Poisson model of goals against;
    - defensive contribution points (2 points for 10 defensive actions as a defender, 12 as a midfielder or forward);
    - saves (1 point per 3, scaled by how much the opponent attacks) and bonus.
-6. **Value score.** A player's expected points over the next five gameweeks, minus what a straight line fitted to price predicts for that position. +8 means eight more expected points than a typical player at that price and position.
+6. **Your team.**
+   - **Selling prices** follow FPL's rule: you keep half of any price rise (rounded down to £0.1m) and take all of a fall. The price you paid comes from your transfer history (the last time you bought the player, ignoring Free Hit weeks), or, for players held since the team was created, the price in the gameweek it joined (the start-of-season price for teams that began in GW1).
+   - **Best XI** is the highest-scoring legal line-up (one keeper, 3–5 defenders, 2–5 midfielders, 1–3 forwards); the captain is its top scorer. Your own line-up is scored the way FPL plays it: a starter who won't play is auto-subbed from the bench, and the vice-captain takes the armband if the captain is out.
+   - **A transfer's gain** is how much it raises your squad's best XI plus captain over the next five gameweeks, with a small weight (10%) on the bench as cover. Upgrading a bench player barely counts, on purpose.
+7. **Value score.** A player's expected points over the next five gameweeks, minus what a straight line fitted to price predicts for that position. +8 means eight more expected points than a typical player at that price and position.
 
 The model is in [`fpl/model.py`](fpl/model.py), with tests in [`tests/`](tests). The design decisions, sources and measured colour contrasts are in [`docs/design-principles.md`](docs/design-principles.md).
 
@@ -69,11 +76,13 @@ It opens at http://localhost:8501 and needs an internet connection for the FPL A
 app.py                     page layout, styles and charts
 fpl/data.py                FPL API calls and image URLs
 fpl/model.py               team strength, fixtures, expected points, value score
-fpl/ui.py                  HTML for player cards, fixture chips, deadline bar and fixture grid
-tests/                     model and HTML tests (no network needed)
+fpl/squad.py               your team: selling prices, best XI, captain, transfer search
+fpl/ui.py                  HTML for player cards, fixture chips, pitch view, transfers and fixture grid
+tests/                     model, squad and HTML tests (no network needed)
 .streamlit/config.toml     theme
 docs/design-principles.md  design research brief with sources
-docs/dashboard.png         screenshot used in this README
+docs/dashboard.png         screenshots used in this README
+docs/my-team.png
 ```
 
 ## Version history
@@ -81,7 +90,7 @@ docs/dashboard.png         screenshot used in this README
 - **v1:** price vs ICT Index with an OLS trendline.
 - **v2:** price vs xGI, xGI per 90, next five fixtures with difficulty ratings.
 - **v2.1:** value score and top five picks, live season and gameweek header, hourly refresh, dark redesign.
-- **v3 (current):** an expected-points model with FPL scoring, value per position, player cards with photos, a captain view, a fixture grid and an FPL-inspired, mobile-first redesign.
+- **v3 (current):** an expected-points model with FPL scoring, value per position, player cards with photos, a captain view, a fixture grid, an FPL-inspired, mobile-first redesign, and a My team view with a pitch, line-up and transfer advice.
 
 ## Limitations
 
@@ -90,6 +99,9 @@ docs/dashboard.png         screenshot used in this README
 - **Defensive contributions use a Poisson estimate.** The chance of reaching the threshold comes from the player's season rate, not the player's match-by-match record.
 - **Players who moved between Premier League clubs this season count towards their new club's numbers.** The stats they built at their old club are included, which slightly skews both teams' strength. This matters most after the January window.
 - **Some scoring isn't modelled:** cards, own goals, penalty saves and penalty misses.
+- **My team shows the squad FPL has made public.** Transfers you've made for the coming gameweek stay private until its deadline, so the page uses your last published squad. FPL doesn't publish how many free transfers you have either, so you set that yourself.
+- **Teams created mid-season use approximate purchase prices.** FPL doesn't publish what a new team paid for its first squad, so the page uses that gameweek's prices; a price change between joining and the deadline can put a selling price £0.1m out.
+- **Transfer advice looks at one move at a time.** Each suggestion is the best single swap; two transfers together can beat two good singles.
 - **The FPL API is public but undocumented.** It can change or rate-limit without notice.
 
 Unofficial fan project, not affiliated with or endorsed by the Premier League or Fantasy Premier League. Player photos, club badges and data belong to their owners. Images load from the official sources and aren't stored in this repository.

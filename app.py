@@ -17,7 +17,7 @@ st.set_page_config(page_title="FPL Moneyball", page_icon="⚽", layout="wide", i
 # Design tokens (docs/design-principles.md, section 2). One colour, one meaning.
 BG, SURFACE, RAISED, BORDER, OUTLINE = "#1e0021", "#28002b", "#37003c", "#541e5d", "#87668a"
 TEXT1, TEXT2, TEXT3 = "#ffffff", "#d7ccd8", "#af99b1"
-FOCUS, GOOD, BAD, BAD_TEXT, DOUBT, REFERENCE = "#b47aff", "#00ff87", "#ff2882", "#ff8fbd", "#ffab1b", "#05f0ff"
+FOCUS, GOOD, BAD, BAD_TEXT, DOUBT, REFERENCE = "#b47aff", "#00ff87", "#ff3b3b", "#ff6b6b", "#ffab1b", "#05f0ff"
 POSITION_NAMES = {"GKP": "goalkeeper", "DEF": "defender", "MID": "midfielder", "FWD": "forward"}
 
 st.markdown(f"""<style>
@@ -74,6 +74,23 @@ details.pc > summary:hover {{ background: #3e0544; }}
 .flag.doubt {{ background: {DOUBT}; color: {BG}; }}
 .flag.out {{ color: {BAD_TEXT}; border: 1px solid {BAD}; }}
 .pc-detail {{ padding: 0 16px 16px 82px; color: {TEXT2}; font-size: 14px; }}
+/* Small player card behind a name (pitch tiles, transfers): a sheet pinned to the bottom of the screen */
+details.pop {{ display: inline-block; }}
+/* Each pitch row is its own stacking layer, so lift the row whose card is open above the others */
+.pitch-row:has(details.pop[open]), .bench:has(details.pop[open]) {{ z-index: 1000; }}
+details.pop > summary {{ list-style: none; cursor: pointer; }}
+details.pop > summary::-webkit-details-marker {{ display: none; }}
+details.pop[open] > summary .pt-name {{ box-shadow: inset 0 0 0 2px {TEXT1}; }}
+.tr details.pop > summary b {{ text-decoration: underline dotted {TEXT3}; text-underline-offset: 3px; }}
+.tr details.pop[open] > summary b {{ text-decoration-color: {TEXT1}; }}
+.pop-card {{ position: fixed; z-index: 999990; left: 50%; bottom: 16px; transform: translateX(-50%);
+            width: min(420px, calc(100vw - 24px)); text-align: left; cursor: default;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); border-radius: 12px; }}
+.pc-mini {{ background: {RAISED}; border: 1px solid {OUTLINE}; border-radius: 12px; }}
+.pc-mini .pc-sum {{ display: flex; gap: 14px; padding: 14px 16px 12px 12px; }}
+.pc-mini .news {{ color: {TEXT1}; border-left: 3px solid {DOUBT}; margin: 0 16px 12px; padding-left: 10px; font-size: 14px; }}
+.pop-close {{ margin: 0; padding: 6px; text-align: center; font-size: 12px; color: {TEXT3}; background: {RAISED};
+             border-radius: 0 0 12px 12px; position: relative; top: -8px; }}
 .pc-detail p {{ margin: 0 0 10px; font-size: 14px; }}
 .pc-detail .news {{ color: {TEXT1}; border-left: 3px solid {DOUBT}; padding-left: 10px; }}
 .dt-h {{ color: {TEXT3}; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; margin: 12px 0 6px; }}
@@ -87,7 +104,7 @@ details.pc > summary:hover {{ background: #3e0544; }}
 .fm-col i {{ display: block; width: 100%; background: {TEXT2}; border-radius: 2px 2px 0 0; min-height: 2px; }}
 .fm-col .num {{ font-size: 12px; color: {TEXT1}; }}
 .fm-note {{ color: {TEXT3}; font-size: 12px; margin-top: 4px; }}
-/* Fixture chips: green = easy, magenta = hard; solid = extreme, outlined = mild, plain = average */
+/* Fixture chips: green = easy, red = hard; solid = extreme, outlined = mild, plain = average */
 .strip {{ display: flex; gap: 6px; flex-wrap: wrap; }}
 .chip {{ display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 50px;
         height: 40px; border-radius: 6px; font-size: 12px; line-height: 15px; color: {TEXT2}; box-sizing: border-box; }}
@@ -95,7 +112,7 @@ details.pc > summary:hover {{ background: #3e0544; }}
 .chip.d1 {{ background: {GOOD}; color: {BG}; }}
 .chip.d2 {{ background: #2e2948; border: 2px solid {GOOD}; color: {GOOD}; }}
 .chip.d3 {{ color: {TEXT2}; }}
-.chip.d4 {{ background: #570647; border: 2px solid {BAD}; color: {BAD_TEXT}; }}
+.chip.d4 {{ background: #560f28; border: 2px solid {BAD}; color: {BAD_TEXT}; }}
 .chip.d5 {{ background: {BAD}; color: {BG}; }}
 .chip.blank {{ color: {TEXT3}; border: 1px dashed {OUTLINE}; }}
 /* Fixture ticker */
@@ -195,7 +212,9 @@ table.cmp thead b {{ display: block; font-family: 'Barlow Condensed', sans-serif
 table.cmp thead th > span {{ display: block; font-size: 12px; color: {TEXT3}; white-space: nowrap; }}
 table.cmp .cmp-key {{ display: block; width: 28px; height: 3px; border-radius: 2px; margin: 0 auto 6px; }}
 table.cmp tbody th {{ text-align: left; color: {TEXT3}; font-size: 13px; white-space: nowrap; }}
-table.cmp td.lead {{ color: {TEXT1}; font-weight: 700; }}
+table.cmp td.up {{ color: {GOOD}; font-weight: 700; background: rgba(0, 255, 135, 0.08); }}
+table.cmp td.down {{ color: {BAD_TEXT}; background: rgba(255, 59, 59, 0.08); }}
+table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vertical-align: 1px; }}
 @media (max-width: 640px) {{
   .block-container {{ padding-left: 12px; padding-right: 12px; }}
   .pt {{ width: 66px; }}
@@ -265,7 +284,7 @@ all_players = players                       # your squad can still hold players 
 players = players[players["status"] != "u"]  # left the club or on loan: never a transfer option
 
 
-def cards(rows, headline, headline_label):
+def cards(rows, headline, headline_label, expanded=False):
     """Render a list of player cards (photos and recent history fetched only for these players)."""
     rows = rows.to_dict("records")
     photo = photos(tuple(r["code"] for r in rows))
@@ -274,8 +293,24 @@ def cards(rows, headline, headline_label):
     for r in rows:
         strip = ui.fixture_strip(runs_by_team.get(r["team"], []), EVENTS, short_names)
         html.append(ui.player_card(r, photo.get(r["code"], data.PHOTO_PLACEHOLDER), data.badge_url(r["team_code"]),
-                                   strip, headline(r), headline_label, hist.get(r["id"]), WINDOW))
+                                   strip, headline(r), headline_label, hist.get(r["id"]), WINDOW, expanded=expanded))
     st.markdown("".join(html), unsafe_allow_html=True)
+
+
+def mini_cards(rows):
+    """The small card for each player in rows (dicts), by id: shown when a name on the pitch is tapped."""
+    photo = photos(tuple(r["code"] for r in rows))
+    return {r["id"]: ui.player_card(r, photo.get(r["code"], data.PHOTO_PLACEHOLDER), data.badge_url(r["team_code"]),
+                                    ui.fixture_strip(runs_by_team.get(r["team"], []), EVENTS, short_names),
+                                    f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}", window=WINDOW, compact=True)
+            for r in rows}
+
+
+@st.dialog("Player card", width="small")
+def player_dialog(player_id):
+    """The full player card, opened from a name in All players, Compare or My team."""
+    cards(all_players[all_players["id"] == player_id], lambda r: f"{r['xp_next']:.1f}", f"expected pts, GW{FIRST}",
+          expanded=True)
 
 
 # A link with ?team= opens on My team. Fixed for the session: a changing default would reset the tabs.
@@ -401,15 +436,18 @@ def show_team(t):
 
     left, right = st.columns([10, 9], gap="large")
     with left:
+        small = mini_cards([by_id.loc[i].to_dict() | {"id": i} for i in list(xi) + list(bench)])
+
         def tile(i):
             p = by_id.loc[i].to_dict()
             fixture = ui.mini_fixtures(runs_by_team.get(p["team"], []), FIRST, short_names)
-            return ui.pitch_tile(p, shirt(p), fixture, captain=i == cap, vice=i == vice, changed=i in bring_in)
+            return ui.pop(ui.pitch_tile(p, shirt(p), fixture, captain=i == cap, vice=i == vice, changed=i in bring_in),
+                          small[i], group="pitch")
 
         rows = [[tile(i) for i in xi if by_id.at[i, "position"] == pos] for pos in ("GKP", "DEF", "MID", "FWD")]
         st.markdown(ui.pitch(rows, [tile(i) for i in bench]), unsafe_allow_html=True)
         st.markdown(f'<p class="note">The best XI and captain for GW{FIRST}. Numbers are expected points (doubled for '
-                    'the captain); a green outline means start this player. Moves you have made for '
+                    'the captain); a green outline means start this player. Tap a player for their card. Moves you have made for '
                     f'GW{FIRST} stay private until the deadline, so this is your GW{t["event"]} squad.'
                     + (f' Selling prices for players you have held since joining in GW{t["joined_event"]} use '
                        'that gameweek\'s price, so they can be £0.1m out.' if t["joined_event"] > 1 else '')
@@ -452,11 +490,13 @@ def show_team(t):
         options = squad.transfer_options(sq, players, bank)
         everyone_by_id = all_players.set_index("id")
         rows_html = []
+        buys = mini_cards([everyone_by_id.loc[o["in"]].to_dict() | {"id": o["in"]} for o in options])
         for o in options:
             out = by_id.loc[o["out"]].to_dict()
             inn = everyone_by_id.loc[o["in"]].to_dict()
             rows_html.append(ui.transfer_row(out, inn, o["gain"], o["bank_after"],
-                                             squad.transfer_verdict(o["gain"], free), shirt(out), shirt(inn), WINDOW))
+                                             squad.transfer_verdict(o["gain"], free), shirt(out), shirt(inn), WINDOW,
+                                             cards=(small.get(o["out"]), buys.get(o["in"]))))
         st.markdown("".join(rows_html) or '<p class="sub">No transfer adds expected points to your best XI right '
                     "now: save the free transfer.</p>", unsafe_allow_html=True)
     return tuple(int(i) for i in sq["id"])
@@ -553,7 +593,7 @@ with insights:
         with c2:
             chart_heading("Differentials and traps",
                           "Expected points against how many managers own the player. Green: high scorers few own, "
-                          "which can gain you ground in a mini-league. Magenta: widely owned but not expected to score. "
+                          "which can gain you ground in a mini-league. Red: widely owned but not expected to score. "
                           "The lines mark 10% ownership and the top fifth for expected points.")
             plot(own_fig, "Not enough minutes played yet to judge anyone here.")
             o = in_pos[in_pos["minutes"] >= 270].sort_values("xp_5", ascending=False)
@@ -565,7 +605,7 @@ with insights:
         with c3:
             chart_heading("Finishing: goals against chances",
                           "Goals scored this season minus expected goals (xG), all positions, 450+ minutes. Finishing "
-                          "tends to even out: green players are scoring less than their chances suggest, magenta "
+                          "tends to even out: green players are scoring less than their chances suggest, red "
                           "players more. Elite finishers can keep a small edge.")
             plot(finish_fig, "No one has played 450 minutes yet.")
             f = players[players["minutes"] >= 450].assign(
@@ -625,6 +665,39 @@ with fixtures_tab:
     st.markdown(ui.ticker([(s, b, a, c) for s, b, a, _, c in rows], EVENTS), unsafe_allow_html=True)
 
 # --- 7. ALL PLAYERS ----------------------------------------------------------------------
+def fixture_cells(team):
+    """(label, difficulty) per gameweek of the window, written like the chips: 'LIV H·4' (opponent, home
+    or away, difficulty); doubles joined, a blank is '–'."""
+    out = []
+    for e in EVENTS:
+        games = [f for f in runs_by_team.get(team, []) if f["event"] == e]
+        label = " + ".join(f"{short_names[f['opponent']]} {'H' if f['home'] else 'A'}·{f['difficulty']}" for f in games)
+        out.append((label or "–", round(np.mean([f["difficulty"] for f in games])) if games else None))
+    return out
+
+
+# Table cells can't have borders, so difficulty is a fill with dark text (docs/design-principles.md)
+DIFFICULTY_FILL = {1: GOOD, 2: "#8fe8b6", 4: "#ff8a8a", 5: BAD}
+
+
+def difficulty_css(level):
+    if level is None or level != level:
+        return f"color: {TEXT3}"
+    fill = DIFFICULTY_FILL.get(int(level))
+    return f"background-color: {fill}; color: {BG}; font-weight: 600" if fill else f"color: {TEXT2}"
+
+
+def value_css(v):
+    """Green above the price line, red below; within half a point of it is plain (no real difference)."""
+    if v != v:
+        return ""
+    return f"color: {GOOD}" if v >= 0.5 else f"color: {BAD_TEXT}" if v <= -0.5 else ""
+
+
+def status_css(v):
+    return f"color: {BAD_TEXT}" if v == "Out" else f"color: {DOUBT}" if str(v).endswith("%") else ""
+
+
 def fixture_labels(team):
     """'LIV (H)' per gameweek of the window, for hovers; doubles joined, blanks marked."""
     out = []
@@ -723,42 +796,62 @@ with everyone:
             shirt=[data.shirt_url(c, goalkeeper=p == "GKP") for c, p in zip(table["team_code"], table["position"])],
             status_text=[("Fit" if s == "a" else f"{c:.0f}%" if s == "d" and c == c and c else "Out")
                          for s, c in zip(table["status"], table["chance_of_playing_next_round"])],
-            next=[" ".join(f"{short_names[f['opponent']]}({'H' if f['home'] else 'A'}){f['difficulty']}"
-                           for f in runs_by_team.get(t, [])) for t in table["team"]],
         )
+        # One column per gameweek, coloured like the fixture chips: green easy, red hard
+        gw_cols = [f"GW{e}" for e in EVENTS]
+        cells = {t: fixture_cells(t) for t in table["team"].unique()}
+        diffs = pd.DataFrame({c: [cells[t][i][1] for t in table["team"]] for i, c in enumerate(gw_cols)},
+                             index=table.index)
+        table = table.assign(**{c: [cells[t][i][0] for t in table["team"]] for i, c in enumerate(gw_cols)})
+        shown = table[["web_name", "shirt", "team_short", "position", "price", "value", "xp_gws", "xp_5", "xp_next",
+                       *gw_cols, "total_points", "form", "xgi_90_raw", "selected_by_percent", "status_text",
+                       "minutes", "set_pieces"]]
+        styled = (shown.style
+                  .map(value_css, subset=["value"])
+                  .map(status_css, subset=["status_text"])
+                  .apply(lambda _: diffs.map(difficulty_css), axis=None, subset=gw_cols))
         gw_max = float(max((max(v) for v in pool["xp_gws"] if len(v)), default=1.0))
         # A new key whenever the filters change, so a ticked row never points at a different player
         stamp = hashlib.md5(repr((sorted(filters.items()), ap_sort, loaded_at)).encode()).hexdigest()[:10]
         event = st.dataframe(
-            table[["web_name", "shirt", "team_short", "position", "price", "value", "xp_gws", "xp_5", "xp_next",
-                   "total_points", "form", "xgi_90_raw", "selected_by_percent", "status_text", "minutes", "set_pieces",
-                   "next"]],
-            hide_index=True, height=min(600, 40 * (len(table) + 1) + 3), row_height=40, key=f"ap_table_{stamp}",
-            on_select="rerun", selection_mode="multi-row",
+            styled, hide_index=True, height=min(600, 40 * (len(table) + 1) + 3), row_height=40,
+            key=f"ap_table_{stamp}", on_select="rerun", selection_mode=["multi-row", "single-cell"],
             column_config={
                 "shirt": st.column_config.ImageColumn("", width=40),
-                "web_name": st.column_config.TextColumn("Player", pinned=True),
+                "web_name": st.column_config.TextColumn("Player", pinned=True, help="Click a name for the player card"),
                 "team_short": "Club",
                 "position": "Pos",
                 "price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "value": st.column_config.NumberColumn("Value", format="%+.1f",
-                                                       help=f"Expected points {WINDOW} above what the price predicts"),
+                "value": st.column_config.NumberColumn(
+                    "Value", format="%+.1f",
+                    help=f"Expected points {WINDOW} above (green) or below (red) what the price predicts"),
                 "xp_gws": st.column_config.BarChartColumn(f"Pts by GW, {WINDOW}", y_min=0, y_max=gw_max, width="medium",
                                                           color=charts.TEXT3,
                                                           help="Expected points in each gameweek, same scale for everyone"),
                 "xp_5": st.column_config.ProgressColumn(f"Pts {WINDOW}", format="%.1f", min_value=0,
                                                         max_value=float(pool["xp_5"].max()), color=charts.TEXT2),
                 "xp_next": st.column_config.NumberColumn(f"Pts GW{FIRST}", format="%.1f"),
+                **{c: st.column_config.TextColumn(c, width="small",
+                                                  help="Opponent, H home or A away, and difficulty from 1 (easy, green) to 5 (hard, red)")
+                   for c in gw_cols},
                 "total_points": st.column_config.NumberColumn("Season pts", format="%d"),
                 "form": st.column_config.NumberColumn("Form", format="%.1f", help="FPL's average points per match, last 30 days"),
                 "xgi_90_raw": st.column_config.NumberColumn("xGI/90", format="%.2f"),
                 "selected_by_percent": st.column_config.NumberColumn("Owned", format="%.1f%%"),
-                "status_text": "Status",
+                "status_text": st.column_config.TextColumn("Status", help="Amber: doubtful, with FPL's chance of "
+                                                                          "playing. Red: out."),
                 "minutes": st.column_config.NumberColumn("Minutes", format="%d"),
                 "set_pieces": "Set pieces",
-                "next": st.column_config.TextColumn(f"Fixtures {WINDOW} (difficulty)", width="large"),
             },
         )
+        # Clicking a name opens the player card. The cell stays selected after the card is closed,
+        # so only open it when the click is new.
+        clicked = [c for c in event.selection.cells if c[1] == "web_name" and 0 <= c[0] < len(table)]
+        card_key = (stamp, clicked[0][0]) if clicked else None
+        if card_key != st.session_state.get("_card_open"):
+            st.session_state["_card_open"] = card_key
+            if card_key:
+                player_dialog(int(table.at[clicked[0][0], "id"]))
         ticked = [i for i in event.selection.rows if 0 <= i < len(table)]
         ids = table.loc[ticked, "id"].tolist()
         if ids:
@@ -832,7 +925,15 @@ with compare:
             ("Set pieces", "set_pieces", str, None),
             (f"Status, GW{FIRST}", "status_text", str, None),
         ]
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            st.markdown('<p class="note" style="margin:0">Player cards:</p>', unsafe_allow_html=True)
+            for r in rows:
+                if st.button(r["web_name"], key=f"card_{r['id']}", icon=":material/badge:", type="tertiary",
+                             help="Open the full player card"):
+                    player_dialog(r["id"])
         st.markdown(ui.compare_table(rows, photo, charts.COMPARE, stats), unsafe_allow_html=True)
+        st.markdown('<p class="note">Green ▲ is the best on each row and red ▼ the worst. For price, cheaper is '
+                    'better. Ownership, set pieces and status are not ranked.</p>', unsafe_allow_html=True)
         news = [f'<b>{ui.escape(r["web_name"])}</b>: {ui.escape(r["news"])}' for r in rows if r.get("news")]
         if news:
             st.markdown(f'<p class="note">{"<br>".join(news)}</p>', unsafe_allow_html=True)

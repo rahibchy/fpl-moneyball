@@ -1,5 +1,5 @@
 # FPL-inspired dark theme (docs/design-principles.md, R30). White is the interactive colour, so green
-# and magenta stay free to mean "in your favour" and "against you".
+# and red stay free to mean "in your favour" and "against you".
 [theme]
 base = "dark"
 primaryColor = "#ffffff"

@@ -193,12 +193,12 @@ def week_points(squad_rows, minutes, points, chip):
 def model_lineup(squad_ids, positions, xp):
     """The model's XI, bench order and captain/vice for a squad, from its projections:
     [(id, position, slot, is_captain, is_vice)]."""
-    df = pd.DataFrame({"id": squad_ids, "position": [positions[i] for i in squad_ids],
+    df = pd.DataFrame({"id": squad_ids, "position": [positions.get(i) for i in squad_ids],
                        "xp": [xp.get(i, 0.0) for i in squad_ids]})
     xi, bench = squad.best_xi(df, score="xp")
     cap, vice = squad.captain_pick(df, xi, score="xp")
     order = list(xi) + list(bench)
-    return [(i, positions[i], n + 1, i == cap, i == vice) for n, i in enumerate(order)]
+    return [(i, positions.get(i), n + 1, i == cap, i == vice) for n, i in enumerate(order)]
 
 
 def team_history(picks_by_gw, history, rep, live, positions):
@@ -232,7 +232,8 @@ def team_history(picks_by_gw, history, rep, live, positions):
 # Measured on the replay of 2026/27, GW2-13: among each week's 60 highest projections, pairs closer than
 # these gaps finished in the projected order only about half the time (55% within 2 points for one
 # gameweek, 54% within 6 points over five). Used until the replay has been run on this server (tie_gaps).
-TIE_DEFAULTS = {"week": 2.0, "window": 6.0, "week_acc": 0.55, "window_acc": 0.54}
+# Measured on GW2–13 of 2026/27 when this was written; used until the page has replayed the live season
+TIE_DEFAULTS = {"week": 2.0, "window": 6.0, "week_acc": 0.55, "window_acc": 0.54, "source": "GW2–13 of 2026/27"}
 WEEK_BINS = (0, 0.25, 0.5, 1, 1.5, 2, 3, 5, 100)
 WINDOW_BINS = (0, 0.5, 1, 2, 3, 4, 6, 8, 12, 100)
 
@@ -281,6 +282,7 @@ def tie_gaps(rep, horizon=5):
             w = judged[judged["gw"].isin(span)].groupby("id")[["xp_next", "actual"]].sum().reset_index()
             windows.append(w.assign(gw=k))
     if not windows:
-        return {**TIE_DEFAULTS, "week": week, "week_acc": week_acc}
+        return {**TIE_DEFAULTS, "week": week, "week_acc": week_acc, "source": f"GW{gws[0]}–{gws[-1]}"}
     window, window_acc = _threshold(_pairs(pd.concat(windows)), WINDOW_BINS)
-    return {"week": week, "window": window, "week_acc": week_acc, "window_acc": window_acc}
+    return {"week": week, "window": window, "week_acc": week_acc, "window_acc": window_acc,
+            "source": f"GW{gws[0]}–{gws[-1]}"}

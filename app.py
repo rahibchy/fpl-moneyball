@@ -323,7 +323,7 @@ def track_record(stamp):
     lives = data.fetch_live(backtest.finished_events(static))
     rep = backtest.replay(static, fixtures, lives)
     if not rep.empty:
-        measured().update(backtest.tie_gaps(rep))
+        measured().update(backtest.tie_gaps(rep))  # carries its own source, e.g. "GW2–13"
     if rep.empty:
         return rep, pd.DataFrame(), pd.DataFrame(), float("nan"), backtest.live_frame(lives)
     return (rep, backtest.scorecard(rep, static), backtest.calibration(rep), backtest.typical_error(rep),
@@ -450,6 +450,9 @@ elif TEAM_ID:
         TEAM_ERROR = "missing"
     except requests.RequestException as error:
         TEAM_ERROR = error.__class__.__name__
+    except Exception:  # unusual data: report it on My team, keep every other tab working
+        logging.getLogger(__name__).exception("Loading team %s failed", TEAM_ID)
+        TEAM_ERROR = "unreadable"
 MY_SQ, MY_BANK = None, 0.0  # your squad with selling prices, and your bank, when a team is loaded
 if TEAM and TEAM["picks"]:
     try:
@@ -569,11 +572,16 @@ with transfers:
         label = "pts vs price" if by_value else f"pts {WINDOW}"
         names = dict(zip(all_players["id"], all_players["web_name"]))
 
+        def blocked(r):
+            if squad.swap_blocker(MY_SQ, r, MY_BANK) == "budget":
+                return "over your budget"
+            return f"you have 3 from {r['team_short']}"
+
         def swap_note(r):
             """With your team loaded: who this player replaces and what the swap adds (as on My team)."""
             out, gain = squad.best_swap(MY_SQ, r, MY_BANK)
             if out is None:
-                return "over your budget"
+                return blocked(r)
             return f"{ui.signed(gain)} for {names.get(out, '?')}"
 
         # Players too close to No. 1 to call, by the model's own replayed record
@@ -587,7 +595,11 @@ with transfers:
                 st.markdown(f'<p class="note" style="margin:0 0 8px">'
                             + (f'Replacing <b>{ui.escape(names.get(out, "?"))}</b> adds <b>{ui.signed(gain)}</b> '
                                f'expected points to your squad over {WINDOW} (best XI and captain, as on My team).'
-                               if out is not None else "Over your budget: no sale in this position pays for him.")
+                               if out is not None else
+                               "Over your budget: no sale in this position pays for him."
+                               if squad.swap_blocker(MY_SQ, shown.iloc[0], MY_BANK) == "budget" else
+                               f"You already have 3 players from {ui.escape(shown.iloc[0]['team_short'])}, the most "
+                               "FPL allows, and none of them plays in this position.")
                             + '</p>', unsafe_allow_html=True)
             cards(shown.head(1), headline, f"{label}, {WINDOW}" if by_value else label, expanded=True)
         with right:
@@ -595,11 +607,14 @@ with transfers:
             if rest:
                 st.markdown('<h3 class="kick" style="margin-top:4px">Next best</h3>', unsafe_allow_html=True)
                 small = mini_cards(rest)
-                level = [top_score - float(r[t_sort]) < ties["window"] for r in rest]
+                # The tie gap was measured on five-gameweek totals of expected points: it says nothing about
+                # the value ranking, or about shorter windows at the end of the season
+                judge = not by_value and len(EVENTS) == model.HORIZON
+                level = [judge and top_score - float(r[t_sort]) < ties["window"] for r in rest]
                 if any(level):
                     st.markdown(f'<p class="note" style="margin:0 0 6px"><b>=</b> level with No. 1: within '
-                                f'{ties["window"]:.0f} pts over {WINDOW}. In the model\'s replay of this '
-                                f'season, pairs that close finished in the projected order only '
+                                f'{ties["window"]:g} pts over {WINDOW}. In the model\'s replay of this '
+                                f'season ({ties["source"]}), pairs that close finished in the projected order only '
                                 f'{ties["window_acc"]:.0%} of the time.</p>', unsafe_allow_html=True)
                 rows = [ui.rank_row(n, r, shirt(r), headline(r), label,
                                     ui.run_chips(runs_by_team.get(r["team"], []), EVENTS, short_names), small[r["id"]],
@@ -747,8 +762,13 @@ def show_team(t):
 def show_season(t):
     """The team's season: overall rank, and per gameweek what the model's line-up and captain from the
     same squad would have scored against what the team scored."""
-    rep, _, _, _, live = track_record(loaded_at)
-    played = [h["event"] for h in t["history"].get("current", [])]
+    try:
+        rep, _, _, _, live = track_record(loaded_at)
+    except requests.RequestException:
+        st.caption("Couldn't load past gameweeks from FPL just now, so your season isn't shown. Try again in a minute.")
+        return
+    done = set(backtest.finished_events(core()[0]))
+    played = [h["event"] for h in t["history"].get("current", []) if h["event"] in done]
     if not played:
         return
     try:
@@ -808,6 +828,8 @@ with my_team:
         st.warning(f"There's no FPL team with ID {TEAM_ID}. Check the number in your Points page address.")
         if "team" in st.query_params:
             del st.query_params["team"]  # so a reload or a shared link doesn't open on the same error
+    elif TEAM_ERROR == "unreadable":
+        st.error("Something in this team's data didn't fit the page. The other tabs still work.")
     elif TEAM_ERROR:
         st.error(f"Couldn't load that team from FPL just now ({TEAM_ERROR}). Try again in a minute.")
     elif TEAM:
@@ -838,8 +860,13 @@ def league_figures(stamp):
 def show_track_record():
     """How good is the model? Its projections for every past gameweek, made with only what was known
     before that deadline, against what happened."""
-    rep, card, cal, err, _ = track_record(loaded_at)
     st.markdown('<h3 class="kick">How good is the model?</h3>', unsafe_allow_html=True)
+    try:
+        rep, card, cal, err, _ = track_record(loaded_at)
+    except requests.RequestException:
+        st.info("Couldn't load past gameweeks from FPL just now, so the track record isn't shown. Try again in a "
+                "minute.")
+        return
     if card.empty:
         st.info("The track record starts once two gameweeks have been played.")
         return
@@ -994,7 +1021,7 @@ with captain:
                      "chance of 10+ points (20+ with the armband) comes from 20,000 simulated matches built from the "
                      "same pieces as the projection: minutes, goals and assists as random draws around the expected "
                      "numbers, clean sheets, saves, defensive contributions and bonus. Checked against the replay "
-                     "of GW2–13: of each week's 40 highest projections it expected 9% to reach 10 points, and 8% "
+                     "of GW2–13 of 2026/27 when this was built: of each week's 40 highest projections it expected 9% to reach 10 points, and 8% "
                      "did. The highest chances ran high, so read them as a ranking of ceilings more than exact odds.")
     st.markdown(f'<p class="sub">Most expected points in GW{FIRST}, fit players only, with each one\'s chance of a '
                 'haul. Widely owned picks protect your rank; rarely owned ones can gain on it. Tap a name for '
@@ -1025,8 +1052,8 @@ with captain:
             small = mini_cards([r for _, g, _ in groups for r in g.to_dict("records")])
             if any(best - float(x) < ties["week"] for _, g, _ in groups for x in g["xp_next"]):
                 st.markdown(f'<p class="note" style="margin:4px 0 6px"><b>=</b> level with the top pick: within '
-                            f'{ties["week"]:.0f} pts in one gameweek. In the model\'s replay of this season, pairs '
-                            f'that close finished in the projected order only {ties["week_acc"]:.0%} of the time.</p>',
+                            f'{ties["week"]:g} pts in one gameweek. In the model\'s replay of this season '
+                            f'({ties["source"]}), pairs that close finished in the projected order only {ties["week_acc"]:.0%} of the time.</p>',
                             unsafe_allow_html=True)
             for title, group, how in groups:
                 st.markdown(f'<h3 class="kick" style="margin-top:4px">{title}</h3><p class="note" style="margin:0 0 6px">'
@@ -1042,7 +1069,7 @@ with captain:
                             unsafe_allow_html=True)
 
 # --- 6. FIXTURES -------------------------------------------------------------------------
-STATE_TEXT = {"used": "Used GW{played}", "left": "Available, use by GW{stop}", "missed": "Not played", "over": "Window over",
+STATE_TEXT = {"used": "Used GW{played}", "left": "Available, use by GW{stop}", "open": "Open until GW{stop}", "missed": "Not played", "over": "Window over",
               "later": "Opens GW{start}"}
 
 
@@ -1091,7 +1118,7 @@ def show_planner():
 
     cells = []
     for s in status:
-        state = STATE_TEXT[s["state"]].format(**s)
+        state = STATE_TEXT["open" if s["state"] == "left" and TEAM is None else s["state"]].format(**s)
         advice = ""
         if s["state"] in ("left", "later") and s["chip"] in ("3xc", "bboost"):
             b = best_for(s["chip"], s["start"], s["stop"])
@@ -1100,8 +1127,8 @@ def show_planner():
             elif b is not None:
                 advice = f'best GW{int(b["gw"])}: bench {b["bench"]:.1f} pts'
         elif s["state"] in ("left", "later") and s["chip"] == "freehit":
-            advice = "best kept for a blank gameweek" if not any(b for _, b, _ in special) else \
-                "blank in GW" + ", ".join(str(e) for e, b, _ in special if b)
+            blanks = [str(e) for e, b, _ in special if b and s["start"] <= e <= s["stop"]]
+            advice = "blank in GW" + ", ".join(blanks) if blanks else "best kept for a blank gameweek"
         cells.append(f'<div class="chip-w {s["state"]}"><b>{s["label"]}</b><span class="num">GW{s["start"]}–{s["stop"]}'
                      f'</span><em>{state}</em>{f"<small>{advice}</small>" if advice else ""}</div>')
     st.markdown('<div class="chip-grid">' + "".join(cells) + '</div>'

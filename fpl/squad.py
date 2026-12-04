@@ -236,6 +236,15 @@ def best_swap(squad, cand, bank, score="xp_5"):
     return best
 
 
+def swap_blocker(squad, cand, bank):
+    """Why best_swap found no sale for a candidate: 'budget' (no player in that position sells for enough)
+    or 'club' (every affordable swap would make four from his club)."""
+    same = squad[squad["position"] == cand["position"]]
+    if not (same["sell"] + bank + 1e-9 >= cand["price"]).any():
+        return "budget"
+    return "club"
+
+
 def transfer_verdict(gain, free_transfers):
     """Plain advice for one transfer over the five-gameweek window."""
     if free_transfers >= 1:

@@ -183,10 +183,10 @@ div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"] p {{ color
 .pt.changed {{ border-radius: 5px; box-shadow: 0 0 0 3px {GOOD_FILL}; }}
 .mf {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 0 4px; border-radius: 3px; margin: 0 1px; color: {TEXT2}; white-space: nowrap;
        box-shadow: inset 0 0 0 1px {BORDER}; }}
-.mf.d1 {{ background: {GOOD_FILL}; color: {ON_FILL}; }}
+.mf.d1 {{ background: {GOOD_FILL}; color: {ON_FILL}; box-shadow: none; }}
 .mf.d2 {{ color: {GOOD_TEXT}; background: {GOOD_TINT}; box-shadow: inset 0 0 0 1px {GOOD_MARK}; }}
 .mf.d4 {{ color: {BAD_TEXT}; background: {BAD_TINT}; box-shadow: inset 0 0 0 1px {BAD_FILL}; }}
-.mf.d5 {{ background: {BAD_FILL}; color: {ON_BRAND}; }}
+.mf.d5 {{ background: {BAD_FILL}; color: {ON_BRAND}; box-shadow: none; }}
 .mf.blank {{ color: {TEXT3}; box-shadow: none; }}
 .pt-pts small {{ font-size: 10px; color: {TEXT3}; }}
 .bench {{ margin-top: 10px; background: #e9e1eb; border-radius: 12px; padding: 8px 4px 0; }}
@@ -234,7 +234,7 @@ details.pop[open] > summary .rk {{ background: {RAISED}; box-shadow: inset 3px 0
 .rk-num {{ text-align: right; }}
 .rk-num b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; line-height: 26px; color: {TEXT1}; }}
 .rk-num b.pos {{ color: {GOOD_TEXT}; }}
-.rk-num span {{ font-size: 11px; color: {TEXT3}; white-space: nowrap; }}
+.rk-num > span {{ font-size: 11px; color: {TEXT3}; white-space: nowrap; }}
 .rk-num .rk-note {{ display: block; font-size: 12px; color: {TEXT2}; margin-top: 1px; }}
 /* Insights */
 h3.ch {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 21px; color: {TEXT1}; margin: 18px 0 0; padding: 0; }}
@@ -268,6 +268,7 @@ table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vert
   .advice-row {{ grid-template-columns: 1fr; gap: 0; }}
   .kpis {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }}
   .kpi {{ min-width: 0; }}
+  .st-key-team_strength .textpoint {{ display: none; }}
   div[data-testid="stTabs"] [role="tablist"] {{ flex-wrap: wrap; column-gap: 12px; row-gap: 0; overflow-x: visible; }}
   div[data-testid="stTabs"] [data-testid="stTab"] p {{ font-size: 17px; }}
   .pt {{ width: 66px; }}
@@ -628,12 +629,13 @@ def chart_heading(title, how, help=None):
         st.markdown(f'<h3 class="ch">{title}</h3><p class="how" style="margin-top:0">{how}</p>', unsafe_allow_html=True)
 
 
-def plot(fig, empty):
-    """A chart, or a line saying why there isn't one yet (early season, nothing to show)."""
+def plot(fig, empty, key=None):
+    """A chart, or a line saying why there isn't one yet (early season, nothing to show). key: gives the
+    chart a CSS class, st-key-<key>, for styles that apply to one chart only."""
     if fig is None:
         st.info(empty)
     else:
-        st.plotly_chart(fig, width="stretch", theme=None, config=PLOT_CONFIG)
+        st.plotly_chart(fig, width="stretch", theme=None, config=PLOT_CONFIG, key=key)
 
 
 def table_view(df, columns, config):
@@ -715,7 +717,7 @@ with insights:
                       "league average.",
                       help="Expected goals per match this season, for and against: the numbers behind fixture "
                            "difficulty. Top right is strong at both ends.")
-        plot(team_fig, "No matches played yet.")
+        plot(team_fig, "No matches played yet.", key="team_strength")
         table_view(teams.sort_values("xg_for", ascending=False), ["name", "xg_for", "xg_against"],
                    {"name": "Club", "xg_for": st.column_config.NumberColumn("xG per match", format="%.2f"),
                     "xg_against": st.column_config.NumberColumn("xG conceded per match", format="%.2f")})

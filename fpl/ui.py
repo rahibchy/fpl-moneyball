@@ -265,10 +265,11 @@ def pitch_tile(p, shirt, fixture_html, captain=False, vice=False, changed=False)
     title = escape(f"{p['first_name']} {p['second_name']}: {p['xp_next']:.1f} expected points"
                    + (f", doubled as captain to {p['xp_next'] * 2:.1f}" if captain else ""), quote=True)
     cls = "pt changed" if changed else "pt"
+    own = f"{p['xp_next']:.1f}"
     return (f'<div class="{cls}" title="{title}">'
             f'<div class="pt-shirt"><img src="{escape(shirt, quote=True)}" alt="" width="44" height="58">{band}{flag}</div>'
             f'<div class="pt-name">{escape(p["web_name"])}</div>'
-            f'<div class="pt-pts">{num(f"{p['xp_next']:.1f}")}{"<small> ×2</small>" if captain else ""}</div>'
+            f'<div class="pt-pts">{num(own)}{"<small> ×2</small>" if captain else ""}</div>'
             f'<div class="pt-fix">{fixture_html}</div></div>')
 
 
@@ -358,7 +359,7 @@ def compare_table(rows, photos, colors, stats):
         values = [r.get(key) for r in rows]
         real = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v]
         best = worst = None
-        if higher is not None and len(real) > 1 and max(real) - min(real) >= gap:
+        if higher is not None and len(real) > 1 and max(real) - min(real) >= gap - 1e-9:  # 6.5 - 6.2 < 0.3 in floats
             hi, lo = max(real), min(real)
             best, worst = (fmt(hi), fmt(lo)) if higher else (fmt(lo), fmt(hi))
             if best == worst:  # equal as shown: no winner

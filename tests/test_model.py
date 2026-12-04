@@ -169,7 +169,12 @@ def test_bonus_comes_from_chances_not_bonus_already_won(league):
     players = model.player_table(static, model.team_table(static, fixtures)).set_index("id")
     a, b = players.loc[fwds[0]["id"]], players.loc[fwds[1]["id"]]
     assert a["bonus_base_90"] + a["bonus_attack_90"] == pytest.approx(b["bonus_base_90"] + b["bonus_attack_90"])
-    assert (players["bonus_base_90"] >= 0).all() and (players["bonus_attack_90"] >= 0).all()
+    assert (players["bonus_attack_90"] >= 0).all()                     # more chances never means less bonus
+    # the fit is centred: over the regulars it was fitted on, predicted bonus averages the bonus actually won
+    reg = players[players["minutes"] >= 450]
+    for pos, g in reg.groupby("position"):
+        if len(g) >= 5:
+            assert (g["bonus_base_90"] + g["bonus_attack_90"]).mean() == pytest.approx(g["bonus_raw90"].mean(), abs=0.02)
 
 
 def test_early_season_prior_is_not_zero(league):

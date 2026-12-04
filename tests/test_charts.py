@@ -99,7 +99,7 @@ def test_badges_on_the_same_spot_are_spread_apart():
     sx = 1000 / (max(i.x for i in fig.layout.images) - min(i.x for i in fig.layout.images))
     sy = 380 / (max(i.y for i in fig.layout.images) - min(i.y for i in fig.layout.images))
     assert ((a[0] - b[0]) * sx) ** 2 + ((a[1] - b[1]) * sy) ** 2 >= 30 ** 2   # no longer on top of each other
-    assert [x.text for x in fig.layout.annotations if x.text in ("MCI", "BOU", "LEE")] == ["MCI", "BOU", "LEE"]
+    assert list(fig.data[0].text) == ["MCI", "BOU", "LEE"]
 
 
 def test_comparison_charts_one_colour_per_player():

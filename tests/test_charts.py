@@ -1,0 +1,124 @@
+"""Checks for the chart builders: the right marks, the right colours, and labels only where they matter."""
+import numpy as np
+import pandas as pd
+
+from fpl import charts
+
+
+def players(n=40, seed=1):
+    rng = np.random.default_rng(seed)
+    price = rng.uniform(4.5, 12, n).round(1)
+    xp = price * 2 + rng.normal(0, 3, n)
+    fit = np.poly1d(np.polyfit(price, xp, 1))(price)
+    return pd.DataFrame({
+        "id": range(1, n + 1), "web_name": [f"P{i}" for i in range(1, n + 1)], "team_short": "ARS",
+        "position": "MID", "price": price, "xp_5": xp, "value": xp - fit, "value_fit": fit,
+        "selected_by_percent": rng.uniform(0, 60, n).round(1), "minutes": 900,
+        "goals_scored": rng.integers(0, 8, n), "expected_goals": rng.uniform(0, 7, n).round(2),
+        "transfers_in_event": rng.integers(0, 300_000, n), "transfers_out_event": rng.integers(0, 300_000, n),
+    })
+
+
+def trace(fig, name):
+    return next(t for t in fig.data if t.name == name)
+
+
+def test_value_map_labels_only_the_best_and_rings_your_squad():
+    df = players()
+    fig = charts.ring_squad(charts.value_map(df, "GW14–18"), df, (1, 2), "GW14–18")
+    best = trace(fig, "Top 5 value")
+    assert set(best.customdata) and len(best.x) == 5
+    assert best.marker.color == charts.GOOD
+    assert sum(bool(t) for t in best.text) <= 5
+    assert trace(fig, "What the price predicts").line.color == charts.REFERENCE
+    assert len(trace(fig, "Your squad").x) == 2
+    assert trace(fig, "Other players").text is None   # context dots are never labelled
+
+
+def test_placed_labels_never_overlap():
+    x, y = [5.0, 5.05, 5.1, 9.0], [20.0, 20.1, 20.2, 10.0]
+    texts, spots = charts.place_labels(x, y, ["Alpha", "Bravo", "Charlie", "Delta"], x, y)
+    shown = [(t, s) for t, s in zip(texts, spots) if t]
+    assert len({s for _, s in shown[:3]}) == len(shown[:3]) or len(shown) < 4  # crowded dots get different spots
+    assert "Delta" in texts                                                   # an isolated dot keeps its label
+
+
+def test_ownership_map_uses_a_log_axis_and_semantic_groups():
+    fig = charts.ownership_map(players(), "GW14–18")
+    assert fig.layout.xaxis.type == "log"
+    assert fig.layout.shapes[0].x0 == 10.0   # a shape on a log axis takes the data value (10%), not log10
+    assert [(a.text, a.showarrow) for a in fig.layout.annotations] == [("10% owned", False)]
+    colours = {t.name: t.marker.color for t in fig.data}
+    assert colours.get("Differentials: scoring, rarely owned", charts.GOOD) == charts.GOOD
+    assert colours.get("Traps: owned, not scoring", charts.BAD) == charts.BAD
+
+
+def test_finishing_is_goals_minus_xg_with_green_for_below():
+    df = players()
+    fig = charts.finishing(df, each=3)
+    bar = fig.data[0]
+    diffs = (df["goals_scored"] - df["expected_goals"]).sort_values()
+    assert len(bar.x) == 6
+    assert min(bar.x) == diffs.iloc[0] and max(bar.x) == diffs.iloc[-1]
+    assert all(c == (charts.BAD if v > 0 else charts.GOOD) for v, c in zip(bar.x, bar.marker.color))
+
+
+def test_market_uses_neutral_colours_and_compact_labels():
+    fig = charts.market(players(), each=3)
+    assert set(fig.data[0].marker.color) <= {charts.TEXT1, charts.OUTLINE}   # popular isn't "good"
+    assert charts.compact(564_337) == "+564K" and charts.compact(-1_250_000) == "−1.2M"
+
+
+def test_team_strength_puts_the_best_defence_at_the_top():
+    teams = pd.DataFrame({"name": ["A", "B", "C"], "code": [3, 4, 5], "xg_for": [1.2, 1.5, 1.8],
+                          "xg_against": [1.0, 1.4, 1.9]})
+    fig = charts.team_strength(teams, lambda c: f"https://x/{c}.svg")
+    lo, hi = fig.layout.yaxis.range
+    assert lo > hi                      # reversed: fewer conceded is higher up
+    assert len(fig.layout.images) == 3  # a badge per club
+    assert all(t.hovertemplate for t in fig.data)
+
+
+def test_comparison_charts_one_colour_per_player():
+    rows = [{"id": 1, "web_name": "A", "xp_gws": [5, 4, 6]}, {"id": 2, "web_name": "B", "xp_gws": [3, 3, 3]}]
+    fig = charts.compare_upcoming(rows, [14, 15, 16], {})
+    assert [t.marker.color for t in fig.data] == list(charts.COMPARE[:2])
+    hist = {1: [{"round": r, "total_points": p} for r, p in [(12, 2), (13, 9)]], 2: []}
+    fig = charts.compare_history(rows, hist)
+    assert len(fig.data) == 1 and list(fig.data[0].y) == [2, 9]   # no history: no line, no crash
+
+
+def test_nothing_to_draw_returns_none():
+    early = players().assign(value=float("nan"), minutes=0, goals_scored=0, expected_goals=0.0,
+                             transfers_in_event=0, transfers_out_event=0)
+    assert charts.value_map(early, "GW1–5") is None          # no value scores in the first gameweeks
+    assert charts.ownership_map(early, "GW1–5") is None
+    assert charts.finishing(early) is None
+    assert charts.market(early) is None
+    assert charts.compare_history([{"id": 1, "web_name": "A"}], {1: []}) is None
+    assert charts.place_labels([], [], [], [], []) == ([], [])
+
+
+def test_history_lines_share_one_window_with_gaps():
+    rows = [{"id": 1, "web_name": "A"}, {"id": 2, "web_name": "B"}]
+    hist = {1: [{"round": r, "total_points": 1} for r in range(5, 15)],
+            2: [{"round": r, "total_points": 2} for r in range(4, 15) if r != 10]}
+    fig = charts.compare_history(rows, hist, last=10)
+    assert list(fig.data[0].x) == list(fig.data[1].x) == list(range(5, 15))   # same ten gameweeks, in order
+    assert np.isnan(fig.data[1].y[list(fig.data[1].x).index(10)])            # B's missing week is a gap
+
+
+def test_names_are_escaped_for_plotly():
+    df = players()
+    df.loc[0, ["web_name", "value"]] = ["<b>Bad</b>", 99.0]
+    fig = charts.value_map(df, "GW14–18")
+    best = next(t for t in fig.data if t.name == "Top 5 value")
+    assert any("&lt;b&gt;Bad" in c for c in best.customdata)
+    assert all("<b>Bad" not in (t or "") for t in best.text)
+
+
+def test_finishing_skips_players_spot_on():
+    df = players().assign(goals_scored=3, expected_goals=3.0)
+    df.loc[0, "expected_goals"] = 1.0
+    fig = charts.finishing(df, each=3)
+    assert list(fig.data[0].x) == [2.0]

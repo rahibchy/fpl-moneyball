@@ -8,6 +8,8 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
 
 ![My team: pitch view, captain and transfer advice](docs/my-team.png)
 
+![Insights: value map, differentials, finishing, the market and team strength](docs/insights.png)
+
 | | |
 |---|---|
 | **Problem** | FPL managers pick players on past points, which lag. Underlying numbers show who is creating chances, but turning them into "who's worth the money for the next five weeks" across 600+ players takes hours. |
@@ -20,9 +22,16 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
 - **Transfers.** Pick a position, set your budget (and optionally a minutes floor, an ownership cap for differentials, and "fit players only"). You get five player cards ranked by value and a chart showing how far ahead each player is.
 - **Player cards.** Photo, club badge, price, value score, expected points, ownership, penalty and set-piece duties, availability flag and the next five fixtures as difficulty chips. Tap a card to see where its expected points come from, per-90 numbers, points and starts in the last six gameweeks, news, and FPL's price-change progress.
 - **My team.** Enter your FPL team ID to see your squad on a pitch with the best XI and captain for the next gameweek, how many expected points that adds over your current line-up, and the five single transfers that add the most over the next five gameweeks. Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a −4 hit. The ID is kept in the page address, so you can bookmark it.
+- **Insights.** Five charts, one question each, all with their numbers underneath:
+  - **Who's worth the money?** Price against expected points for one position, with the line of what the price usually buys; the five best-value players are labelled. With a team ID in the address, your own players are ringed.
+  - **Differentials and traps.** Expected points against ownership (log scale): high scorers few managers own, and popular players not expected to score.
+  - **Finishing.** Goals scored minus expected goals: who is scoring above or below the chances they get. Finishing tends to even out.
+  - **The market.** This gameweek's biggest net transfers in and out, often a sign of a price change to come.
+  - **Team strength.** Every club's attack against its defence, with club badges, the numbers behind fixture difficulty.
 - **Captain.** The six players with the most expected points in the next gameweek alone, among players at least 75% likely to play.
 - **Fixtures.** Every team's next five gameweeks, easiest run first, with doubles and blanks shown.
-- **All players.** A searchable, sortable table of everyone with minutes.
+- **All players.** A scouting table of everyone with minutes: filter by position, club, price and fitness; sort any column; see each player's expected points per gameweek as a mini bar chart (all on one scale). **Head to head** compares up to three players: the key numbers side by side with the leader on each row in bold, their expected points per gameweek, and their actual points over the last ten gameweeks.
+- **Shareable links.** The open tab and your team ID live in the page address (`?tab=Insights&team=1234567`).
 
 ## How the numbers work
 
@@ -51,6 +60,7 @@ The model is in [`fpl/model.py`](fpl/model.py), with tests in [`tests/`](tests).
 - **FPL-inspired dark theme.** Purple surfaces, white for anything you can tap, and one meaning per colour: green = in your favour, magenta = against you, amber = doubtful.
 - **Fixture chips.** These use green and magenta rather than FPL's red and green, so they work for colour-blind users. They also use shape (solid, outlined or plain) and always print the number.
 - **Measured contrast.** All text meets WCAG contrast, and keyboard focus shows a lilac ring.
+- **Charts that say one thing.** Context in grey, only the few points that matter labelled (placed so labels never collide), thin marks and hairline grids. The head-to-head colours were checked with a colour-blindness validator (worst colour-blind ΔE 12.8), and each chart has a table view.
 - **Mobile first.** Filters sit in the page, not a sidebar that phones hide. Cards stack, and nothing scrolls sideways at 320 px.
 - **Fonts.** Barlow Condensed and Barlow (free, open licence), with tabular figures so numbers line up.
 
@@ -77,12 +87,14 @@ app.py                     page layout, styles and charts
 fpl/data.py                FPL API calls and image URLs
 fpl/model.py               team strength, fixtures, expected points, value score
 fpl/squad.py               your team: selling prices, best XI, captain, transfer search
+fpl/charts.py              Plotly figures for Insights and head to head
 fpl/ui.py                  HTML for player cards, fixture chips, pitch view, transfers and fixture grid
-tests/                     model, squad and HTML tests (no network needed)
+tests/                     model, squad, chart and HTML tests (no network needed)
 .streamlit/config.toml     theme
 docs/design-principles.md  design research brief with sources
 docs/dashboard.png         screenshots used in this README
 docs/my-team.png
+docs/insights.png
 ```
 
 ## Version history
@@ -90,7 +102,7 @@ docs/my-team.png
 - **v1:** price vs ICT Index with an OLS trendline.
 - **v2:** price vs xGI, xGI per 90, next five fixtures with difficulty ratings.
 - **v2.1:** value score and top five picks, live season and gameweek header, hourly refresh, dark redesign.
-- **v3 (current):** an expected-points model with FPL scoring, value per position, player cards with photos, a captain view, a fixture grid, an FPL-inspired, mobile-first redesign, and a My team view with a pitch, line-up and transfer advice.
+- **v3 (current):** an expected-points model with FPL scoring, value per position, player cards with photos, a captain view, a fixture grid, an FPL-inspired, mobile-first redesign, a My team view with a pitch, line-up and transfer advice, an Insights tab of five charts, and a scouting table with head-to-head comparison.
 
 ## Limitations
 

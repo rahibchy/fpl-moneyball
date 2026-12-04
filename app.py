@@ -9,7 +9,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from fpl import backtest, charts, data, model, scout, squad, ui
+from fpl import backtest, charts, data, model, planner, scout, squad, ui
 
 st.set_page_config(page_title="FPL Moneyball", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
 
@@ -160,6 +160,16 @@ div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"] p {{ color
 .kpi b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-size: 28px; line-height: 32px; color: {TEXT1}; }}
 .kpi b.pos {{ color: {GOOD_TEXT}; }}
 .kpi span {{ color: {TEXT3}; font-size: 12px; }}
+.chip-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 10px; }}
+.chip-w {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px; padding: 8px 10px; display: flex;
+  flex-direction: column; gap: 1px; min-width: 0; }}
+.chip-w b {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 17px; color: {TEXT1}; }}
+.chip-w span {{ font-size: 12px; color: {TEXT3}; }}
+.chip-w em {{ font-style: normal; font-size: 13px; font-weight: 600; color: {TEXT2}; }}
+.chip-w.left em {{ color: {GOOD_TEXT}; }}
+.chip-w.used, .chip-w.missed, .chip-w.over {{ background: {RAISED}; }}
+.chip-w.used em, .chip-w.missed em, .chip-w.over em {{ color: {TEXT3}; font-weight: 500; }}
+.chip-w small {{ font-size: 12px; color: {TEXT2}; line-height: 1.35; margin-top: 2px; }}
 .kpis.four {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }}
 .pitch {{ position: relative; border-radius: 12px; padding: 14px 4px 6px; overflow: hidden;
          background: repeating-linear-gradient(180deg, {BRAND} 0 52px, #420849 52px 104px); }}
@@ -261,6 +271,7 @@ table.cmp td.up {{ color: {GOOD_TEXT}; font-weight: 700; background: {GOOD_TINT}
 table.cmp td.down {{ color: {BAD_TEXT}; background: {BAD_TINT}; }}
 table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vertical-align: 1px; }}
 @media (max-width: 640px) {{
+  .chip-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .block-container {{ padding-left: 12px; padding-right: 12px; }}
   .topbar .brand b, .topbar .dl-left {{ font-size: 24px; line-height: 26px; }}
   .topbar .brand .tag {{ display: none; }}
@@ -317,6 +328,14 @@ def track_record(stamp):
         return rep, pd.DataFrame(), pd.DataFrame(), float("nan"), backtest.live_frame(lives)
     return (rep, backtest.scorecard(rep, static), backtest.calibration(rep), backtest.typical_error(rep),
             backtest.live_frame(lives))
+
+
+@st.cache_data(ttl=3600, show_spinner="Projecting the rest of the season...")
+def season_projection(stamp):
+    """Every player's expected points for each gameweek left (xp_gws), from today's numbers."""
+    static, fixtures = core()
+    meta, _, _, players_all = model.build(static, fixtures, horizon=39)
+    return players_all[["id", "web_name", "position", "team", "minutes", "status", "xp_gws"]], meta["next_event"]
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -1023,6 +1042,102 @@ with captain:
                             unsafe_allow_html=True)
 
 # --- 6. FIXTURES -------------------------------------------------------------------------
+STATE_TEXT = {"used": "Used GW{played}", "left": "Available, use by GW{stop}", "missed": "Not played", "over": "Window over",
+              "later": "Opens GW{start}"}
+
+
+def show_planner():
+    """The rest of the season: blanks and doubles, the chips left, and the weeks where Triple Captain and
+    Bench Boost would earn the most (fpl/planner.py)."""
+    static, fixtures = core()
+    season, first = season_projection(loaded_at)
+    events = planner.remaining_events(first)
+    if not events:
+        return
+    st.markdown(f'<h2 class="sec" style="margin-top:28px">Season planner, GW{events[0]}–{events[-1]}</h2>',
+                unsafe_allow_html=True,
+                help="Every gameweek left, projected with today's form, fitness and the fixtures as scheduled now. "
+                     "Weeks far ahead are rough: injuries and transfers change them. Doubles are usually announced "
+                     "a few weeks ahead, and a double gameweek nearly always beats a single one for Bench Boost and "
+                     "Triple Captain, so treat the best weeks here as a plan to revisit.")
+    counts = planner.match_counts(fixtures, teams["id"], events)
+    special = planner.blanks_and_doubles(counts)
+    waiting = planner.unscheduled(fixtures)
+    if special:
+        def clubs(ids):
+            return ", ".join(short_names[t] for t in ids)
+        lines = [f"<b>GW{e}</b>: " + "; ".join(x for x in (f"blank for {clubs(b)}" if b else "",
+                                                           f"double for {clubs(d)}" if d else "") if x)
+                 for e, b, d in special]
+        st.markdown('<p class="sub">' + "<br>".join(lines) + '</p>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<p class="sub">No blank or double gameweeks announced: every club plays once in each of '
+                    f'GW{events[0]}–{events[-1]}.'
+                    + (f' {waiting} match{"es" if waiting != 1 else ""} still to be given a gameweek, which will '
+                       'make doubles.' if waiting else '') + '</p>', unsafe_allow_html=True)
+
+    used = TEAM["history"].get("chips", []) if TEAM else None
+    windows = planner.chip_windows(static.get("chips", []))
+    status = planner.chip_status(windows, used, first)
+    captains = planner.best_captain_by_week(season, events)
+    bench = (planner.bench_by_week(MY_SQ[["id", "position", "web_name"]], season, events)
+             if MY_SQ is not None else None)
+
+    def best_for(chip, start, stop):
+        per_week, column = (captains, "xp") if chip == "3xc" else (bench, "bench")
+        if per_week is None:
+            return None
+        return planner.best_week(per_week, column, max(start, events[0]), stop)
+
+    cells = []
+    for s in status:
+        state = STATE_TEXT[s["state"]].format(**s)
+        advice = ""
+        if s["state"] in ("left", "later") and s["chip"] in ("3xc", "bboost"):
+            b = best_for(s["chip"], s["start"], s["stop"])
+            if b is not None and s["chip"] == "3xc":
+                advice = f'best GW{int(b["gw"])}: {ui.escape(b["name"])}, {b["xp"]:.1f} pts ({3 * b["xp"]:.0f} tripled)'
+            elif b is not None:
+                advice = f'best GW{int(b["gw"])}: bench {b["bench"]:.1f} pts'
+        elif s["state"] in ("left", "later") and s["chip"] == "freehit":
+            advice = "best kept for a blank gameweek" if not any(b for _, b, _ in special) else \
+                "blank in GW" + ", ".join(str(e) for e, b, _ in special if b)
+        cells.append(f'<div class="chip-w {s["state"]}"><b>{s["label"]}</b><span class="num">GW{s["start"]}–{s["stop"]}'
+                     f'</span><em>{state}</em>{f"<small>{advice}</small>" if advice else ""}</div>')
+    st.markdown('<div class="chip-grid">' + "".join(cells) + '</div>'
+                + ('' if TEAM else '<p class="note">Enter your team ID in My team to see which chips you have left '
+                   'and your own Bench Boost weeks.</p>'), unsafe_allow_html=True)
+
+    starts = sorted({s["start"] for s in status})
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        best = {int(b["gw"]) for s in status if s["chip"] == "3xc" and s["state"] in ("left", "later")
+                for b in [planner.best_week(captains, "xp", max(s["start"], events[0]), s["stop"])] if b is not None}
+        chart_heading("Triple Captain: the best captain each week",
+                      "Highest single-player projection per gameweek. Purple: the best week in each window you can "
+                      "still play it.")
+        plot(charts.chip_weeks(captains, "xp", best,
+                               [f"<b>GW{g}</b><br>{ui.escape(n)}: {x:.1f} expected<br>As triple captain: {3 * x:.1f}"
+                                for g, n, x in zip(captains["gw"], captains["name"], captains["xp"])],
+                               "Best player's expected pts", starts), "No gameweeks left.")
+    with c2:
+        if bench is not None:
+            best = {int(b["gw"]) for s in status if s["chip"] == "bboost" and s["state"] in ("left", "later")
+                    for b in [planner.best_week(bench, "bench", max(s["start"], events[0]), s["stop"])] if b is not None}
+            chart_heading("Bench Boost: your bench each week",
+                          "Your current squad's four players outside the best XI. Purple: the best week in each window "
+                          "you can still play it.")
+            plot(charts.chip_weeks(bench, "bench", best,
+                                   [f"<b>GW{g}</b><br>Bench: {ui.escape(n)}<br>{v:.1f} expected" for g, n, v in
+                                    zip(bench["gw"], bench["names"], bench["bench"])],
+                                   "Bench expected pts", starts), "No gameweeks left.")
+        else:
+            chart_heading("Bench Boost", "Needs your squad.")
+            st.markdown('<p class="note">Bench Boost depends on who sits on your bench. Enter your team ID in My '
+                        'team and this shows your bench\'s expected points for every gameweek left.</p>',
+                        unsafe_allow_html=True)
+
+
 with fixtures_tab:
     st.markdown(f'<h2 class="sec">Fixture run, {WINDOW}</h2>', unsafe_allow_html=True,
                 help="Difficulty is the opponent's strength from expected goals created and allowed, adjusted for "
@@ -1045,6 +1160,8 @@ with fixtures_tab:
                      ui.ticker_cells(tr, EVENTS, short_names, key=side)))
     rows.sort(key=lambda r: (r[2] - 0.5 * (r[3] - len(EVENTS)), r[0]))  # extra games make a run better
     st.markdown(ui.ticker([(s, b, a, c) for s, b, a, _, c in rows], EVENTS), unsafe_allow_html=True)
+    if FIRST is not None:
+        show_planner()
 
 # --- 7. ALL PLAYERS ----------------------------------------------------------------------
 def fixture_cells(team):

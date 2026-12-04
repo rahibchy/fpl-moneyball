@@ -497,3 +497,27 @@ def season_lineups(hist):
     span = float(diff.abs().max() or 1) * 1.3
     fig.update_yaxes(range=[-span, span], zeroline=False)
     return fig
+
+
+# --- Season planner ---------------------------------------------------------------------------
+def chip_weeks(per_week, column, best, hover, y_title, windows=()):
+    """Bars per remaining gameweek of what a chip would earn (column), the best week in each chip window
+    in purple and the rest in grey. hover: one line per row. windows: gameweeks where a chip window
+    starts, marked with a thin line so the halves of the season read apart."""
+    if per_week is None or per_week.empty:
+        return None
+    colors = [ABOVE if g in best else OUTLINE for g in per_week["gw"]]
+    fig = go.Figure(go.Bar(
+        x=per_week["gw"], y=per_week[column], marker=dict(color=colors, cornerradius=4), width=0.6,
+        text=[f"{v:.1f}" if g in best else "" for g, v in zip(per_week["gw"], per_week[column])],
+        textposition="outside", cliponaxis=False, textfont=dict(color=TEXT1, size=11, family=FONT),
+        customdata=hover, hovertemplate="%{customdata}<extra></extra>"))
+    for g in windows:
+        if per_week["gw"].min() < g <= per_week["gw"].max():
+            fig.add_vline(x=g - 0.5, line=dict(color=BORDER, width=1, dash="dot"))
+    _layout(fig, 280, y_title=y_title, legend=False)
+    gws = list(per_week["gw"])
+    _gw_axis(fig, [g for g in gws if g % 2 == 0] if len(gws) > 12 else gws)  # 25 labels don't fit a phone
+    top = float(per_week[column].max() or 1)
+    fig.update_yaxes(range=[0, top * 1.18], rangemode="tozero")
+    return fig

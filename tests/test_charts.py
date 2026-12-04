@@ -179,3 +179,12 @@ def test_season_charts_skip_gw1_and_round_the_rank_axis():
     rank = charts.season_rank(hist)
     assert rank.layout.yaxis.autorange == "reversed"
     assert list(rank.layout.yaxis.ticktext) == ["1M", "2M", "5M"]
+
+
+def test_chip_weeks_marks_the_best_week():
+    per_week = pd.DataFrame({"gw": [18, 19, 20, 21], "xp": [5.0, 6.5, 7.2, 6.0]})
+    fig = charts.chip_weeks(per_week, "xp", {19, 20}, ["a", "b", "c", "d"], "pts", windows=[20])
+    bar = fig.data[0]
+    assert bar.marker.color[1] == bar.marker.color[2] != bar.marker.color[0]
+    assert list(bar.text) == ["", "6.5", "7.2", ""]
+    assert charts.chip_weeks(per_week.iloc[0:0], "xp", set(), [], "pts") is None

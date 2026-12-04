@@ -236,3 +236,54 @@ def ticker_cells(team_runs, events, short_names):
         chips = "".join(chip(short_names.get(f["opponent"], "?"), f["home"], f["difficulty"]) for f in games)
         cells.append(f'<td><div class="tk-cell">{chips}</div></td>')
     return "".join(cells)
+
+
+# --- My team ------------------------------------------------------------------------------
+def pitch_tile(p, shirt, fixture_html, captain=False, vice=False, changed=False):
+    """One player on the pitch: shirt, armband, name, expected points next gameweek, next fixture."""
+    band = '<span class="band">C</span>' if captain else '<span class="band v">V</span>' if vice else ""
+    flag = ""
+    if p["status"] != "a":
+        chance = p.get("chance_of_playing_next_round")
+        flag = (f'<span class="pt-flag doubt">{num(f"{chance:.0f}%")}</span>'
+                if p["status"] == "d" and chance == chance and chance else '<span class="pt-flag out">Out</span>')
+    pts = p["xp_next"] * (2 if captain else 1)
+    title = escape(f"{p['first_name']} {p['second_name']}: {p['xp_next']:.1f} expected points"
+                   + (" (doubled as captain)" if captain else ""), quote=True)
+    cls = "pt changed" if changed else "pt"
+    return (f'<div class="{cls}" title="{title}">'
+            f'<div class="pt-shirt"><img src="{escape(shirt, quote=True)}" alt="" width="44" height="58">{band}{flag}</div>'
+            f'<div class="pt-name">{escape(p["web_name"])}</div>'
+            f'<div class="pt-pts">{num(f"{pts:.1f}")}</div>'
+            f'<div class="pt-fix">{fixture_html}</div></div>')
+
+
+def pitch(rows, bench):
+    """rows: list of four lists of tile HTML (GKP, DEF, MID, FWD); bench: list of tile HTML."""
+    lines = "".join(f'<div class="pitch-row">{"".join(r)}</div>' for r in rows)
+    return (f'<div class="pitch"><div class="pitch-lines"></div>{lines}</div>'
+            f'<div class="bench"><div class="bench-label">Bench</div><div class="pitch-row">{"".join(bench)}</div></div>')
+
+
+def mini_fixtures(team_runs, event, short_names):
+    """The next gameweek's fixture(s) as one small label, coloured like the chips: 'LIV (A)'."""
+    games = [f for f in team_runs if f["event"] == event]
+    if not games:
+        return '<span class="mf blank">No match</span>'
+    return "".join(f'<span class="mf d{f["difficulty"]}">{escape(short_names.get(f["opponent"], "?"))} '
+                   f'({"H" if f["home"] else "A"})</span>' for f in games)
+
+
+def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, window):
+    """Sell X, buy Y, with the expected gain over the window and the money left."""
+    return (f'<div class="tr">'
+            f'<div class="tr-p out"><img src="{escape(out_shirt, quote=True)}" alt="" width="30" height="40">'
+            f'<div><span class="tr-label">Sell</span><b>{escape(out["web_name"])}</b>'
+            f'<span class="tr-meta">{escape(out["team_short"])} · <span class="nw">sells for {num(price(out["sell"]))}</span></span></div></div>'
+            f'<div class="tr-arrow" aria-hidden="true">→</div>'
+            f'<div class="tr-p"><img src="{escape(in_shirt, quote=True)}" alt="" width="30" height="40">'
+            f'<div><span class="tr-label">Buy</span><b>{escape(inn["web_name"])}</b>'
+            f'<span class="tr-meta">{escape(inn["team_short"])} · <span class="nw">{num(price(inn["price"]))}</span></span></div></div>'
+            f'<div class="tr-gain"><b class="num">{escape(signed(gain))}</b><span>pts {escape(window)}</span></div>'
+            f'<div class="tr-foot">{escape(verdict)} · {num(price(bank_after))} left in the bank</div>'
+            f'</div>')

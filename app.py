@@ -1,5 +1,6 @@
 """FPL Moneyball: which Fantasy Premier League players give the most expected points for the money,
 from live FPL data. Layout and colours follow docs/design-principles.md."""
+import hashlib
 import logging
 from datetime import datetime, timezone
 
@@ -9,7 +10,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from fpl import charts, data, model, squad, ui
+from fpl import charts, data, model, scout, squad, ui
 
 st.set_page_config(page_title="FPL Moneyball", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
 
@@ -42,6 +43,8 @@ h2.sec {{ font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-si
          color: {TEXT1}; margin: 8px 0 4px; padding: 0; }}
 p.sub {{ color: {TEXT2}; font-size: 15px; margin: 0 0 16px; max-width: 760px; }}
 p.note {{ color: {TEXT3}; font-size: 13px; margin: 6px 0 0; }}
+/* Primary buttons are white (the interactive colour), so their text is the page colour */
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primary"] p, [data-testid="stBaseButton-primary"] span {{ color: {BG} !important; font-weight: 600; }}
 /* Player card */
 details.pc {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 12px; margin: 0 0 10px; max-width: 560px;
               container-type: inline-size; }}
@@ -277,8 +280,9 @@ def cards(rows, headline, headline_label):
 
 # A link with ?team= opens on My team. Fixed for the session: a changing default would reset the tabs.
 st.session_state.setdefault("start_tab", "My team" if st.query_params.get("team") else "Transfers")
-transfers, my_team, insights, captain, fixtures_tab, everyone = st.tabs(
-    ["Transfers", "My team", "Insights", "Captain", "Fixtures", "All players"], default=st.session_state["start_tab"],
+transfers, my_team, insights, captain, fixtures_tab, everyone, compare = st.tabs(
+    ["Transfers", "My team", "Insights", "Captain", "Fixtures", "All players", "Compare"],
+    default=st.session_state["start_tab"],
     key="tab", bind="query-params")  # ?tab=Insights links straight to a tab
 
 # --- 2. TRANSFERS ------------------------------------------------------------------------
@@ -630,46 +634,107 @@ def fixture_labels(team):
     return out
 
 
+SORT_LABELS = {"xp_5": f"Expected pts {WINDOW}", "value": "Value for money", "xp_next": f"Expected pts GW{FIRST}",
+               "price_hi": "Price, highest first", "price_lo": "Price, lowest first", "owned": "Most owned",
+               "form": "Form", "points": "Season points", "xgi": "xGI per 90"}
+
+
+def fkey(name):
+    """Filter widget keys carry a generation number: clearing the filters starts a new generation, so
+    every filter is drawn fresh at its default, in the browser as well as here."""
+    return f"{name}_{st.session_state.get('ap_gen', 0)}"
+
+
+def clear_filters():
+    st.session_state["ap_gen"] = st.session_state.get("ap_gen", 0) + 1
+
+
+def open_compare(ids):
+    """Load players into the Compare tab and switch to it (runs before the next rerun draws the page)."""
+    st.session_state["h2h"] = list(ids)[:3]
+    st.session_state["tab"] = "Compare"
+
+
+pool = players[players["minutes"] > 0]
 with everyone:
     st.markdown('<h2 class="sec">Scout every player</h2>'
-                '<p class="sub">Filter, then sort any column. The bars show expected points in each gameweek of '
-                f'{WINDOW}, all on the same scale, so a tall bar is a big week. Search with the magnifier at the top '
-                'right of the table.</p>', unsafe_allow_html=True)
-    pool = players[players["minutes"] > 0]
+                '<p class="sub">Search by name or club, narrow it down, then sort any column. The bars show expected '
+                f'points in each gameweek of {WINDOW}, all on one scale, so a tall bar is a big week. Tick up to three '
+                'rows to compare them.</p>', unsafe_allow_html=True)
     # Whole-pound bounds, so an hourly price change doesn't reset the slider
     lo, hi = float(np.floor(pool["price"].min())), float(np.ceil(pool["price"].max()))
-    f1, f2, f3, f4 = st.columns([3, 3, 3, 2], vertical_alignment="bottom")
+    s1, s2, s3 = st.columns([5, 3, 3], vertical_alignment="bottom")
+    with s1:
+        ap_search = st.text_input("Search", key=fkey("ap_search"), placeholder="Name or club: saka, odegaard, leeds",
+                                  help="Accents and capitals don't matter. Every word must match.")
+    with s2:
+        ap_avail = st.segmented_control(f"Available for GW{FIRST}", scout.AVAILABILITY, default="Any",
+                                        key=fkey("ap_avail")) or "Any"
+    with s3:
+        ap_sort = st.selectbox("Sort by", list(SORT_LABELS), format_func=SORT_LABELS.get, key="ap_sort")
+    f1, f2, f3 = st.columns([3, 4, 4], vertical_alignment="bottom")
     with f1:
         ap_pos = st.segmented_control("Position", list(model.POSITIONS.values()), selection_mode="multi",
-                                      key="ap_pos", help="Pick none for all positions.")
+                                      key=fkey("ap_pos"), help="Pick none for all positions.")
     with f2:
-        ap_club = st.multiselect("Club", sorted(teams["short_name"]), key="ap_club", placeholder="All clubs")
+        ap_club = st.multiselect("Club", sorted(teams["short_name"]), key=fkey("ap_club"), placeholder="All clubs")
     with f3:
-        ap_price = st.slider("Price", lo, hi, (lo, hi), step=0.1, format="£%.1fm", key="ap_price")
-    with f4:
-        ap_fit = st.toggle(f"Fit for GW{FIRST}", key="ap_fit")
-    table = pool[pool["price"].between(ap_price[0] - 1e-9, ap_price[1] + 1e-9)]
-    if ap_pos:
-        table = table[table["position"].isin(ap_pos)]
-    if ap_club:
-        table = table[table["team_short"].isin(ap_club)]
-    if ap_fit:
-        table = table[table["available"] >= 1]
-    table = table.assign(
-        shirt=[data.shirt_url(c, goalkeeper=p == "GKP") for c, p in zip(table["team_code"], table["position"])],
-        status_text=[("Fit" if s == "a" else f"{c:.0f}%" if s == "d" and c == c and c else "Out")
-                     for s, c in zip(table["status"], table["chance_of_playing_next_round"])],
-        next=[" ".join(f"{short_names[f['opponent']]}({'H' if f['home'] else 'A'}){f['difficulty']}"
-                       for f in runs_by_team.get(t, [])) for t in table["team"]],
-    ).sort_values("xp_5", ascending=False)
-    gw_max = float(max(max(v) for v in pool["xp_gws"])) if len(pool) else 1.0
-    st.markdown(f'<p class="note">{len(table)} of {len(pool)} players with minutes this season.</p>',
-                unsafe_allow_html=True)
-    if everyone.open is not False:  # the big table is only sent while this tab is open
-        st.dataframe(
+        ap_price = st.slider("Price", lo, hi, (lo, hi), step=0.1, format="£%.1fm", key=fkey("ap_price"))
+    with st.expander("More filters: minutes, ownership, form, set pieces"):
+        m1, m2, m3 = st.columns(3, gap="large")
+        max_min = int(np.ceil(pool["minutes"].max() / 90) * 90) if len(pool) else 90
+        with m1:
+            ap_min = st.slider("Minutes played, at least", 0, max_min, 0, step=90, key=fkey("ap_min"),
+                               help="90 minutes is one full match. Filters out squad players and one-offs.")
+            ap_owned = st.slider("Owned by, at most", 0, 100, 100, step=1, format="%d%%", key=fkey("ap_owned"),
+                                 help="Lower it to find differentials your rivals don't have.")
+        with m2:
+            ap_xp = st.slider(f"Expected pts {WINDOW}, at least", 0.0,
+                              float(np.ceil(pool["xp_5"].max())) if len(pool) else 1.0, 0.0, step=0.5, key=fkey("ap_xp"))
+            ap_form = st.slider("Form, at least", 0.0, float(np.ceil(pool["form"].max())) if len(pool) else 1.0, 0.0,
+                                step=0.5, key=fkey("ap_form"), help="FPL's average points per match over the last 30 days.")
+        with m3:
+            ap_sp = st.pills("Takes set pieces (first choice)", list(scout.SET_PIECES), selection_mode="multi",
+                             key=fkey("ap_sp"), help="Any of the ones you pick.")
+            ap_value = st.toggle("Above the price line only", key=fkey("ap_value"),
+                                 help="Players expected to score more than their price predicts.")
+
+    filters = dict(query=ap_search, positions=ap_pos or [], clubs=ap_club, price=ap_price, availability=ap_avail,
+                   min_minutes=ap_min, max_owned=float(ap_owned), min_xp=ap_xp, min_form=ap_form,
+                   positive_value=ap_value, set_pieces=ap_sp or [])
+    table = scout.apply_filters(pool, sort=ap_sort, **filters).reset_index(drop=True)
+    active = scout.describe(price_bounds=(lo, hi), **filters)
+
+    t1, t2, t3 = st.columns([6, 2, 3], vertical_alignment="center")
+    with t1:
+        summary = f'{len(table)} of {len(pool)} players'
+        if active:
+            summary += " · " + " · ".join(ui.escape(a) for a in active)
+        st.markdown(f'<p class="note" style="margin:0">{summary}</p>', unsafe_allow_html=True)
+    with t2:
+        if active:
+            st.button("Clear filters", on_click=clear_filters, type="tertiary", icon=":material/close:")
+    compare_slot = t3.empty()
+
+    if table.empty:
+        st.info("No players match. Loosen a filter, or clear them all.")
+    elif everyone.open is not False:  # the big table is only sent while this tab is open
+        table = table.assign(
+            shirt=[data.shirt_url(c, goalkeeper=p == "GKP") for c, p in zip(table["team_code"], table["position"])],
+            status_text=[("Fit" if s == "a" else f"{c:.0f}%" if s == "d" and c == c and c else "Out")
+                         for s, c in zip(table["status"], table["chance_of_playing_next_round"])],
+            next=[" ".join(f"{short_names[f['opponent']]}({'H' if f['home'] else 'A'}){f['difficulty']}"
+                           for f in runs_by_team.get(t, [])) for t in table["team"]],
+        )
+        gw_max = float(max((max(v) for v in pool["xp_gws"] if len(v)), default=1.0))
+        # A new key whenever the filters change, so a ticked row never points at a different player
+        stamp = hashlib.md5(repr((sorted(filters.items()), ap_sort, loaded_at)).encode()).hexdigest()[:10]
+        event = st.dataframe(
             table[["web_name", "shirt", "team_short", "position", "price", "value", "xp_gws", "xp_5", "xp_next",
-                   "total_points", "form", "xgi_90_raw", "selected_by_percent", "status_text", "minutes", "next"]],
-            hide_index=True, height=600, row_height=40,
+                   "total_points", "form", "xgi_90_raw", "selected_by_percent", "status_text", "minutes", "set_pieces",
+                   "next"]],
+            hide_index=True, height=min(600, 40 * (len(table) + 1) + 3), row_height=40, key=f"ap_table_{stamp}",
+            on_select="rerun", selection_mode="multi-row",
             column_config={
                 "shirt": st.column_config.ImageColumn("", width=40),
                 "web_name": st.column_config.TextColumn("Player", pinned=True),
@@ -690,24 +755,67 @@ with everyone:
                 "selected_by_percent": st.column_config.NumberColumn("Owned", format="%.1f%%"),
                 "status_text": "Status",
                 "minutes": st.column_config.NumberColumn("Minutes", format="%d"),
+                "set_pieces": "Set pieces",
                 "next": st.column_config.TextColumn(f"Fixtures {WINDOW} (difficulty)", width="large"),
             },
         )
+        ticked = [i for i in event.selection.rows if 0 <= i < len(table)]
+        ids = table.loc[ticked, "id"].tolist()
+        if ids:
+            label = ("Open in Compare" if len(ids) == 1 else f"Compare these {len(ids)}" if len(ids) <= 3
+                     else "Compare the first 3")
+            compare_slot.button(label, on_click=open_compare, args=(ids,), type="primary",
+                                icon=":material/compare_arrows:", width="stretch")
+        else:
+            compare_slot.markdown('<p class="note" style="margin:0;text-align:right">Tick rows to compare</p>',
+                                  unsafe_allow_html=True)
 
-    # Head to head
-    st.markdown('<h2 class="sec" style="margin-top:28px">Head to head</h2>'
-                '<p class="sub">Pick up to three players to compare: the numbers, the next five gameweeks and '
-                'their recent points.</p>', unsafe_allow_html=True)
+# --- 8. COMPARE --------------------------------------------------------------------------
+QUICK_PICKS = [("captain", f"Captain picks, GW{FIRST}"), ("GKP", "Value keepers"), ("DEF", "Value defenders"),
+               ("MID", "Value midfielders"), ("FWD", "Value forwards")]
+
+
+def load_picks(ids):
+    st.session_state["h2h"] = list(ids)
+
+
+with compare:
+    st.markdown('<h2 class="sec">Compare players</h2>'
+                '<p class="sub">Up to three players side by side: the numbers, where their expected points come from, '
+                'their fixtures and what they have actually scored. Start from a quick pick, type names, or tick rows '
+                'in All players.</p>', unsafe_allow_html=True)
     by_id = pool.set_index("id")
     order = pool.sort_values("xp_5", ascending=False)["id"].tolist()
-    if "h2h" not in st.session_state:  # start with the top two midfielders so the section isn't empty
+    if "h2h" not in st.session_state:  # start with the top two midfielders so the tab isn't empty
         st.session_state["h2h"] = pool[pool["position"] == "MID"].nlargest(2, "xp_5")["id"].tolist()
+    # Players can drop out of the pool at an hourly refresh (left the club); never hand the widget a stale id
+    st.session_state["h2h"] = [i for i in st.session_state["h2h"] if i in by_id.index][:3]
+    with st.container(horizontal=True, gap="small"):
+        for kind, label in QUICK_PICKS:
+            st.button(label, on_click=load_picks, args=(scout.quick_pick(players, kind),), key=f"qp_{kind}",
+                      help="The top three captain options this gameweek" if kind == "captain" else
+                      f"The three {label.split()[-1]} who beat their price by the most (fit, 270+ minutes)")
     picked = st.multiselect(
         "Players", order, key="h2h", max_selections=3, placeholder="Type a name",
         format_func=lambda i: f"{by_id.at[i, 'web_name']} · {by_id.at[i, 'team_short']} · "
                               f"{by_id.at[i, 'position']} · {ui.price(by_id.at[i, 'price'])}")
-    if picked and everyone.open is not False:
+    if not picked:
+        st.info("Pick a player or two to compare, or start from a quick pick above.")
+    elif compare.open is not False:
         rows = [by_id.loc[i].to_dict() | {"id": i} for i in picked]
+        # Two players can share a short name (Wilson, Gomez...): add the club, then a number, so the
+        # table columns and chart legends stay unique
+        names = [r["web_name"] for r in rows]
+        for n, r in enumerate(rows):
+            if names.count(r["web_name"]) > 1:
+                r["web_name"] = f'{r["web_name"]} ({r["team_short"]})'
+        names = [r["web_name"] for r in rows]
+        for n, r in enumerate(rows):
+            if names.count(r["web_name"]) > 1:
+                r["web_name"] = f'{r["web_name"]} {n + 1}'
+        for r in rows:
+            s, c = r["status"], r["chance_of_playing_next_round"]
+            r["status_text"] = "Fit" if s == "a" else f"{c:.0f}% chance" if s == "d" and c == c and c else "Out"
         photo = photos(tuple(r["code"] for r in rows))
         stats = [
             ("Value", "value", ui.signed, True),
@@ -722,19 +830,44 @@ with everyone:
             ("Minutes", "minutes", lambda v: f"{v:,.0f}", True),
             ("Owned", "selected_by_percent", ui.pct, None),
             ("Set pieces", "set_pieces", str, None),
+            (f"Status, GW{FIRST}", "status_text", str, None),
         ]
         st.markdown(ui.compare_table(rows, photo, charts.COMPARE, stats), unsafe_allow_html=True)
+        news = [f'<b>{ui.escape(r["web_name"])}</b>: {ui.escape(r["news"])}' for r in rows if r.get("news")]
+        if news:
+            st.markdown(f'<p class="note">{"<br>".join(news)}</p>', unsafe_allow_html=True)
+
         h1, h2 = st.columns(2, gap="large")
         with h1:
             chart_heading(f"Expected points, {WINDOW}", "Per gameweek, from the fixtures each player faces.")
             st.plotly_chart(charts.compare_upcoming(rows, EVENTS, {r["id"]: fixture_labels(r["team"]) for r in rows}),
                             width="stretch", theme=None, config=PLOT_CONFIG)
+            table_view(pd.DataFrame({"Gameweek": [f"GW{e}" for e in EVENTS]}
+                                    | {r["web_name"]: list(r["xp_gws"]) for r in rows}),
+                       ["Gameweek"] + [r["web_name"] for r in rows],
+                       {r["web_name"]: st.column_config.NumberColumn(format="%.1f") for r in rows})
         with h2:
+            chart_heading(f"Where the points come from, {WINDOW}",
+                          "Expected points by source. Goals conceded cost defenders and keepers points, so that bar sits left of zero.")
+            plot(charts.compare_breakdown(rows, ui.PART_LABELS), "No fixtures left to score.")
+            table_view(pd.DataFrame({"Source": [label for _, label in ui.PART_LABELS]}
+                                    | {r["web_name"]: [r.get(c) for c, _ in ui.PART_LABELS] for r in rows}),
+                       ["Source"] + [r["web_name"] for r in rows],
+                       {r["web_name"]: st.column_config.NumberColumn(format="%+.1f") for r in rows})
+        h3, h4 = st.columns(2, gap="large")
+        with h3:
             chart_heading("Points, last 10 gameweeks", "What they actually scored. Spiky by nature: one haul is a lot.")
-            st.plotly_chart(charts.compare_history(rows, histories(tuple(picked))), width="stretch", theme=None,
-                            config=PLOT_CONFIG)
+            plot(charts.compare_history(rows, histories(tuple(picked))), "No matches played yet.")
+        with h4:
+            chart_heading(f"Fixtures, {WINDOW}", "Opponent and difficulty from this model: 1 easiest, 5 hardest.")
+            fx = []
+            for r in rows:
+                tr = runs_by_team.get(r["team"], [])
+                avg = np.mean([f["difficulty"] for f in tr]) if tr else 0
+                fx.append((r["web_name"], data.badge_url(r["team_code"]), avg, ui.ticker_cells(tr, EVENTS, short_names)))
+            st.markdown(ui.ticker(fx, EVENTS), unsafe_allow_html=True)
 
-# --- 8. FOOTER ---------------------------------------------------------------------------
+# --- 9. FOOTER ---------------------------------------------------------------------------
 st.markdown(f"""<div class="footer">
 <p><b>How it works.</b> Each team's attack is its players' expected goals (xG) per match and its defence the xG its
 goalkeepers have faced. For every fixture in {WINDOW}, the model combines the two teams' strengths with home advantage, then

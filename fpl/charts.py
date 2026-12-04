@@ -276,6 +276,31 @@ def compare_upcoming(rows, events, opponents):
     return fig
 
 
+def _num(v):
+    return 0.0 if v is None or v != v else float(v)
+
+
+def compare_breakdown(rows, parts):
+    """Where each player's expected points come from: goals, assists, clean sheets and so on, one bar
+    per player in each part. parts: [(column, label)]. A part worth under 0.05 points to everyone is
+    left out. None if there is nothing to show (no fixtures left)."""
+    shown = [(c, label) for c, label in parts if any(abs(_num(r.get(c))) >= 0.05 for r in rows)]
+    if not shown:
+        return None
+    labels = [label for _, label in shown]
+    fig = go.Figure()
+    for i, r in enumerate(rows):
+        name = _e(r["web_name"])
+        fig.add_trace(go.Bar(y=labels, x=[_num(r.get(c)) for c, _ in shown], orientation="h", name=name,
+                             marker=dict(color=COMPARE[i], cornerradius=4),
+                             hovertemplate=f"<b>{name}</b> %{{y}}<br>%{{x:+.1f}} expected pts<extra></extra>"))
+    _layout(fig, 70 + len(shown) * (14 * len(rows) + 24), x_title="Expected points")
+    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.12)
+    fig.update_yaxes(autorange="reversed", showgrid=False)      # the biggest parts (goals) at the top
+    fig.update_xaxes(zeroline=True, zerolinecolor=OUTLINE, zerolinewidth=1)
+    return fig
+
+
 def compare_history(rows, histories, last=10):
     """Points per gameweek over the same last few gameweeks for every player, one line each. A
     gameweek a player has no record for (a blank, or before he joined) is a gap in his line.
@@ -299,6 +324,6 @@ def compare_history(rows, histories, last=10):
                                  marker=dict(size=8, color=COMPARE[i], line=dict(color=SURFACE, width=2)),
                                  hovertemplate=f"<b>{name}</b> GW%{{x}}<br>%{{y}} pts<extra></extra>"))
     _layout(fig, 300, y_title="Points scored")
-    fig.update_xaxes(tickprefix="GW", tickmode="array", tickvals=rounds)
+    fig.update_xaxes(tickmode="array", tickvals=rounds, ticktext=[f"GW{r}" for r in rounds])
     fig.update_layout(hovermode="x unified")
     return fig

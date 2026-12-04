@@ -122,3 +122,14 @@ def test_finishing_skips_players_spot_on():
     df.loc[0, "expected_goals"] = 1.0
     fig = charts.finishing(df, each=3)
     assert list(fig.data[0].x) == [2.0]
+
+
+def test_breakdown_skips_empty_parts_and_keeps_negatives():
+    parts = [("g", "Goals"), ("cs", "Clean sheets"), ("con", "Goals conceded")]
+    rows = [{"id": 1, "web_name": "A", "g": 4.0, "cs": 0.0, "con": -1.5},
+            {"id": 2, "web_name": "B", "g": 2.0, "cs": 0.01, "con": float("nan")}]
+    fig = charts.compare_breakdown(rows, parts)
+    assert list(fig.data[0].y) == ["Goals", "Goals conceded"]       # nobody earns from clean sheets: left out
+    assert list(fig.data[0].x) == [4.0, -1.5] and list(fig.data[1].x) == [2.0, 0.0]
+    assert [t.marker.color for t in fig.data] == list(charts.COMPARE[:2])
+    assert charts.compare_breakdown([{"id": 1, "web_name": "A", "g": 0.0}], parts) is None

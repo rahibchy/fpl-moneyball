@@ -52,7 +52,9 @@ def test_card_escapes_names_and_is_markdown_safe():
     assert "\n" not in html                       # no blank lines or indents for Markdown to misread
     assert 'class="pc-head pos"' in html          # positive headline is green
     assert "+£0.2m</span> since the season started" in html
-    assert "85%" in html                          # price predictor progress
+    assert "price rise building" in html          # transfer pressure, without a misleading percentage
+    hot = ui.player_card(card_row(price_change_percent=112.0), "p.png", "b.svg", "", "+1.0", "x")
+    assert "price rise likely soon" in hot and "112" not in hot
 
 
 def test_fixture_strip_marks_doubles_and_blanks():
@@ -67,7 +69,7 @@ def test_fixture_strip_marks_doubles_and_blanks():
 def test_pitch_tile_doubles_captain_and_flags_doubts():
     p = card_row(xp_next=5.5, status="d", chance_of_playing_next_round=50.0)
     html = ui.pitch_tile(p, "https://x/s.png", ui.mini_fixtures([], 14, {}), captain=True)
-    assert ">11.0<" in html and "doubled as captain" in html
+    assert ">5.5<" in html and "×2" in html and "doubled as captain to 11.0" in html
     assert 'class="band">C<' in html and "50%" in html
     assert "O&#x27;Brien &lt;b&gt;" in html and "No match" in html
     assert "\n" not in html
@@ -87,6 +89,8 @@ def test_rank_row_puts_the_name_first_and_opens_a_card():
     assert html.index("O&#x27;Brien &lt;b&gt;") < html.index("+3.4")         # name before the number
     assert 'class="num pos"' in html and "75%" in html                        # green number, doubt flag
     assert "\n" not in html
+    noted = ui.rank_row(2, p, "s.png", "24.8", "pts", chips, note="value +2.5")
+    assert 'class=rk-note' in noted and noted.index("24.8") < noted.index("value +2.5")
 
 
 def test_deadline_bar_makes_the_time_left_the_headline():
@@ -132,3 +136,8 @@ def test_compare_table_three_players_ties_and_gaps():
     close = [card_row(id=1, code=1, xp_next=5.04), card_row(id=2, code=2, xp_next=5.01)]
     html = ui.compare_table(close, {}, ("#1", "#2"), [("Pts", "xp_next", lambda v: f"{v:.1f}", True)])
     assert 'class="up"' not in html and 'class="down"' not in html            # both show 5.0: a tie
+    mins = [card_row(id=1, code=1, minutes=1048), card_row(id=2, code=2, minutes=1080)]
+    html = ui.compare_table(mins, {}, ("#1", "#2"), [("Minutes", "minutes", str, True, 180)])
+    assert 'class="up"' not in html and 'class="down"' not in html            # 32 minutes apart: no verdict
+    html = ui.compare_table(mins, {}, ("#1", "#2"), [("Minutes", "minutes", str, True, 30)])
+    assert 'class="up"' in html                                               # a gap that matters

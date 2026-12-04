@@ -160,6 +160,18 @@ def test_pre_season_has_no_projections(league):
     assert model.difficulty(float("nan")) == 3  # never shows "easiest" for want of data
 
 
+def test_bonus_comes_from_chances_not_bonus_already_won(league):
+    """Two midfielders with the same chances get the same expected bonus, however much bonus each has won."""
+    static, fixtures = copy.deepcopy(league)
+    mids = [e for e in static["elements"] if e["element_type"] == 3]
+    fwds = [mids[6], mids[9]]                            # teams 3 and 4, same xG, xA and price
+    fwds[0]["bonus"], fwds[1]["bonus"] = 0, 30           # very different bonus
+    players = model.player_table(static, model.team_table(static, fixtures)).set_index("id")
+    a, b = players.loc[fwds[0]["id"]], players.loc[fwds[1]["id"]]
+    assert a["bonus_base_90"] + a["bonus_attack_90"] == pytest.approx(b["bonus_base_90"] + b["bonus_attack_90"])
+    assert (players["bonus_base_90"] >= 0).all() and (players["bonus_attack_90"] >= 0).all()
+
+
 def test_early_season_prior_is_not_zero(league):
     """With nobody near 900 minutes (gameweek 3, say), rates must still shrink towards a real average."""
     static, fixtures = league

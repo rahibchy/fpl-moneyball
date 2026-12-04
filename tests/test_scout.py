@@ -44,6 +44,13 @@ def test_filters_combine():
     assert names(scout.apply_filters(pool(), price=(4.0, 6.0), sort="price_lo")) == ["Rodon", "Muharemović"]
 
 
+def test_default_filters_keep_everyone_even_with_negative_form():
+    df = pool()
+    df.loc[df["web_name"] == "Rodon", "form"] = -0.5                    # a red card
+    assert len(scout.apply_filters(df)) == 5
+    assert "Rodon" not in names(scout.apply_filters(df, min_form=0.5))
+
+
 def test_set_piece_filter_is_any_of():
     assert set(names(scout.apply_filters(pool(), set_pieces=["Penalties"]))) == {"Ødegaard", "Haaland"}
     assert set(names(scout.apply_filters(pool(), set_pieces=["Direct free kicks", "Corners"]))) == {"Ødegaard", "Saka"}

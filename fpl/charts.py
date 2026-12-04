@@ -56,9 +56,11 @@ _SPOTS = [("top center", 0, 1), ("bottom center", 0, -1), ("middle right", 1, 0)
           ("top right", 1, 1), ("top left", -1, 1)]
 
 
-def place_labels(x, y, texts, all_x, all_y, width=460, height=300, log_x=False):
+def place_labels(x, y, texts, all_x, all_y, width=460, height=300, log_x=False, keep_all=False):
     """Greedy label placement: each label takes the first spot that overlaps no earlier label and
-    no dot, inside the plot. A label with no free spot is dropped (its tooltip still has it).
+    no dot, inside the plot. A label with no free spot is dropped (its tooltip still has it), unless
+    keep_all: then it may sit over grey dots, as long as it overlaps no other label. Use keep_all when
+    the text promises every highlighted point has a name ("the five best value players are labelled").
     Returns (texts, positions) for a plotly trace. Sizes are approximate, in pixels."""
     if len(all_x) == 0 or len(x) == 0:
         return [""] * len(texts), ["top center"] * len(texts)
@@ -74,17 +76,20 @@ def place_labels(x, y, texts, all_x, all_y, width=460, height=300, log_x=False):
         px, py = (xv - x0) * sx, (yv - y0) * sy
         w, h = 6.6 * len(text) + 4, 14
         choice = None
-        for name, dx, dy in _SPOTS:
-            cx = px + dx * (w / 2 + 7)
-            cy = py + dy * (h / 2 + 6)
-            box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-            if box[0] < -10 or box[2] > width + 10 or box[3] > height + 24:
-                continue
-            hits_label = any(not (box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3]) for b in placed)
-            hits_dot = any(box[0] - 4 < dx_ < box[2] + 4 and box[1] - 4 < dy_ < box[3] + 4
-                           for dx_, dy_ in dots if (dx_, dy_) != (px, py))
-            if not hits_label and not hits_dot:
-                choice = (name, box)
+        for avoid_dots in ((True, False) if keep_all else (True,)):
+            for name, dx, dy in _SPOTS:
+                cx = px + dx * (w / 2 + 7)
+                cy = py + dy * (h / 2 + 6)
+                box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                if box[0] < -10 or box[2] > width + 10 or box[3] > height + 24:
+                    continue
+                hits_label = any(not (box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3]) for b in placed)
+                hits_dot = avoid_dots and any(box[0] - 4 < dx_ < box[2] + 4 and box[1] - 4 < dy_ < box[3] + 4
+                                              for dx_, dy_ in dots if (dx_, dy_) != (px, py))
+                if not hits_label and not hits_dot:
+                    choice = (name, box)
+                    break
+            if choice:
                 break
         if choice:
             placed.append(choice[1])
@@ -116,7 +121,8 @@ def value_map(pos_players, window, top=5):
     line = df.sort_values("price")
     fig.add_trace(go.Scatter(x=line["price"], y=line["value_fit"], mode="lines", name="What the price predicts",
                              line=dict(color=REFERENCE, width=2), hoverinfo="skip"))
-    text, positions = place_labels(best["_x"], best["_y"], [_e(n) for n in best["web_name"]], df["_x"], df["_y"])
+    text, positions = place_labels(best["_x"], best["_y"], [_e(n) for n in best["web_name"]], df["_x"], df["_y"],
+                                   keep_all=True)
     fig.add_trace(_points(best, f"Top {len(best)} value", GOOD, size=11, text=text, positions=positions,
                           hover=_hover(best, window)))
     _layout(fig, 420, x_title="Price (£m)", y_title=f"Expected points, {window}")
@@ -136,7 +142,7 @@ def ring_squad(fig, pos_players, mine, window):
 
 def ownership_map(pos_players, window, owned_line=10.0, top=5):
     """Ownership (log scale) against expected points. Differentials (low owned, high points) are
-    green, traps (high owned, low points) red, the template (high and high) purple."""
+    green, traps (widely owned but outside the top fifth for expected points) red, the template (both) purple."""
     df = pos_players[pos_players["minutes"] >= 270].copy()
     if df.empty:
         return None
@@ -148,7 +154,7 @@ def ownership_map(pos_players, window, owned_line=10.0, top=5):
         ("Other players", ~high_pts & ~high_own, OUTLINE, False),
         ("Template: owned and scoring", high_pts & high_own, TEXT1, True),
         ("Differentials: scoring, rarely owned", high_pts & ~high_own, GOOD, True),
-        ("Traps: owned, not scoring", ~high_pts & high_own, BAD, True),
+        ("Traps: widely owned, not top-fifth", ~high_pts & high_own, BAD, True),
     ]
     # Label the top few of each highlighted group, highest scorers first, placed so none collide
     wanted = pd.concat([df[mask].nlargest(top, "xp_5") for _, mask, _, label in groups if label]).sort_values(
@@ -231,22 +237,57 @@ def market(players, each=8):
     return _diverging(pick, "net", "label", TEXT1, OUTLINE, compact, hover)
 
 
-def team_strength(teams, badge_url):
+def spread(x, y, width, height, gap, steps=80):
+    """Nudge points apart until no two are closer than gap pixels (on a width x height plot), so badges
+    that sit on almost the same spot both stay visible. Returns new x, y in data units."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    sx = width / ((x.max() - x.min()) or 1)
+    sy = height / ((y.max() - y.min()) or 1)
+    px, py = x * sx, y * sy
+    for _ in range(steps):
+        moved = False
+        for i in range(len(px)):
+            for j in range(i + 1, len(px)):
+                dx, dy = px[j] - px[i], py[j] - py[i]
+                d = (dx * dx + dy * dy) ** 0.5
+                if d < gap:
+                    if d < 1e-6:
+                        dx, dy, d = 1.0, 0.0, 1.0
+                    push = (gap - d) / 2 + 0.5
+                    px[i] -= dx / d * push
+                    py[i] -= dy / d * push
+                    px[j] += dx / d * push
+                    py[j] += dy / d * push
+                    moved = True
+        if not moved:
+            break
+    return px / sx, py / sy
+
+
+def team_strength(teams, badge_url, width=960, height=420, badge_px=34):
     """Attack (xG per match) against defence (xG conceded per match, reversed so up is better),
-    with club badges as the markers and the league average as the cross."""
+    with club badges as the markers, each labelled with the club's short name, and the league average
+    as the cross. Badges that would overlap are nudged apart; the hover keeps the exact numbers."""
     df = teams.copy()
+    span_x = (df["xg_for"].max() - df["xg_for"].min()) or 1
+    span_y = (df["xg_against"].max() - df["xg_against"].min()) or 1
+    # width x height: the plot area on a desktop page. The axis ranges add 8% a side, so the data span gets
+    # width / 1.16 pixels. The gap leaves room for the badge and the short name under it.
+    bx, by = spread(df["xg_for"], df["xg_against"], width / 1.16, height / 1.16, gap=badge_px + 18)
+    label = df["short_name"] if "short_name" in df else df["name"]
     fig = go.Figure(go.Scatter(
-        x=df["xg_for"], y=df["xg_against"], mode="markers", marker=dict(size=30, color="rgba(0,0,0,0)"),
+        x=bx, y=by, mode="markers", marker=dict(size=badge_px, color="rgba(0,0,0,0)"),
         customdata=[f"<b>{_e(n)}</b><br>{f:.2f} xG per match<br>{a:.2f} xG conceded per match<br>"
                     "<i>(model estimate, steadied early in the season)</i>"
                     for n, f, a in zip(df["name"], df["xg_for"], df["xg_against"])],
         hovertemplate="%{customdata}<extra></extra>"))
-    span_x = df["xg_for"].max() - df["xg_for"].min()
-    span_y = df["xg_against"].max() - df["xg_against"].min()
-    size = max(span_x, span_y) * 0.09
-    for t in df.itertuples():
-        fig.add_layout_image(source=badge_url(t.code), x=t.xg_for, y=t.xg_against, xref="x", yref="y",
-                             sizex=size, sizey=size, xanchor="center", yanchor="middle", layer="above")
+    # Badge box in data units: badge_px on a plot of about width x height pixels (the ranges below add 8% a side)
+    sizex, sizey = badge_px * span_x * 1.16 / width, badge_px * span_y * 1.16 / height
+    for code, x, y, short in zip(df["code"], bx, by, label):
+        fig.add_layout_image(source=badge_url(code), x=x, y=y, xref="x", yref="y", sizex=sizex, sizey=sizey,
+                             xanchor="center", yanchor="middle", layer="above")
+        fig.add_annotation(x=x, y=y, text=_e(short), showarrow=False, yshift=-(badge_px // 2 + 8),
+                           font=dict(color=TEXT2, size=10))
     mx, my = df["xg_for"].mean(), df["xg_against"].mean()
     fig.add_vline(x=mx, line=dict(color=REFERENCE, width=1))
     fig.add_hline(y=my, line=dict(color=REFERENCE, width=1))
@@ -257,8 +298,8 @@ def team_strength(teams, badge_url):
     _layout(fig, 480, x_title="Attack: expected goals per match", y_title="Defence: expected goals conceded per match",
             legend=False)
     pad_x, pad_y = span_x * 0.08, span_y * 0.08
-    fig.update_xaxes(range=[df["xg_for"].min() - pad_x, df["xg_for"].max() + pad_x])
-    fig.update_yaxes(range=[df["xg_against"].max() + pad_y, df["xg_against"].min() - pad_y])  # reversed: up is better
+    fig.update_xaxes(range=[min(bx) - pad_x, max(bx) + pad_x])
+    fig.update_yaxes(range=[max(by) + pad_y, min(by) - pad_y])  # reversed: up is better
     return fig
 
 

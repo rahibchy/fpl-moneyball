@@ -14,7 +14,9 @@ HEADERS = {"User-Agent": "fpl-moneyball (github.com/rahibchy/fpl-moneyball)"}
 PHOTO = "https://resources.premierleague.com/premierleague25/photos/players/110x140/{code}.png"
 PHOTO_LEGACY = "https://resources.premierleague.com/premierleague/photos/players/110x140/p{code}.png"
 PHOTO_PLACEHOLDER = "https://resources.premierleague.com/premierleague25/photos/players/110x140/placeholder.png"
-BADGE = "https://resources.premierleague.com/premierleague25/badges-alt/{code}.svg"  # FPL's dark-theme set
+# The standard badge set: the "badges-alt" set is drawn for dark pages, and its Spurs, Liverpool and Forest
+# badges are white or blank on a light page
+BADGE = "https://resources.premierleague.com/premierleague25/badges/{code}.svg"
 SHIRT = "https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_{code}{gk}-110.png"
 
 

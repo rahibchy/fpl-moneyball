@@ -373,3 +373,127 @@ def compare_history(rows, histories, last=10):
     fig.update_xaxes(tickmode="array", tickvals=rounds, ticktext=[f"GW{r}" for r in rounds])
     fig.update_layout(hovermode="x unified")
     return fig
+
+
+# --- Track record ------------------------------------------------------------------------------
+# The model is drawn in purple and whatever it is compared with in grey: the comparison is context.
+def _line(x, y, name, color, hover, dash=None, width=2):
+    return go.Scatter(x=x, y=y, name=name, mode="lines+markers", line=dict(color=color, width=width, dash=dash),
+                      marker=dict(size=8, color=color, line=dict(color=SURFACE, width=2)),
+                      customdata=hover, hovertemplate="%{customdata}<extra></extra>", cliponaxis=False)
+
+
+def _gw_axis(fig, gws):
+    """Gameweeks as plain numbers under one axis title, so the labels never need turning on a phone."""
+    fig.update_xaxes(tickvals=list(gws), ticktext=[str(g) for g in gws], showgrid=False, tickangle=0,
+                     title_text="Gameweek")
+
+
+def _rank_ticks(lo, hi):
+    """Round rank values (1k, 2k, 5k, 10k ...) between lo and hi, with their short labels."""
+    vals = [m * 10 ** e for e in range(0, 9) for m in (1, 2, 5)]
+    inside = [v for v in vals if lo / 1.3 <= v <= hi * 1.3] or [lo, hi]
+
+    def short(v):
+        return f"{v / 1e6:g}M" if v >= 1e6 else f"{v / 1e3:g}k" if v >= 1e3 else f"{v:g}"
+    return inside, [short(v) for v in inside]
+
+
+def track_accuracy(card):
+    """How well each gameweek's projections ordered the players, against a simple baseline (points per
+    appearance so far): rank correlation with the points actually scored. None if nothing to show."""
+    if card.empty:
+        return None
+    fig = go.Figure()
+    fig.add_trace(_line(card["gw"], card["baseline_corr"], "Points per game so far", OUTLINE,
+                        [f"GW{g}: points per game so far {b:.2f}" for g, b in zip(card["gw"], card["baseline_corr"])],
+                        dash="dot"))
+    fig.add_trace(_line(card["gw"], card["model_corr"], "This model", TEXT1,
+                        [f"<b>GW{g}</b><br>This model {m:.2f}<br>Points per game so far {b:.2f}"
+                         for g, m, b in zip(card["gw"], card["model_corr"], card["baseline_corr"])]))
+    _layout(fig, 320, y_title="Rank correlation with points scored")
+    _gw_axis(fig, card["gw"])
+    lo = min(card["model_corr"].min(), card["baseline_corr"].min())
+    fig.update_yaxes(range=[max(0, lo - 0.08), 1], tickformat=".1f")
+    return fig
+
+
+def track_calibration(cal):
+    """Projected points in bins against the average actually scored. On the diagonal, the projections
+    meant what they said."""
+    if cal.empty:
+        return None
+    top = float(max(cal["projected"].max(), cal["actual"].max())) + 0.6
+    fig = go.Figure(go.Scatter(x=[0, top], y=[0, top], mode="lines", name="Scored what was projected",
+                               line=dict(color=REFERENCE, width=1.5, dash="dot"), hoverinfo="skip"))
+    size = 8 + 14 * np.sqrt(cal["players"] / cal["players"].max())
+    fig.add_trace(go.Scatter(
+        x=cal["projected"], y=cal["actual"], mode="markers", name="Players projected in each band",
+        marker=dict(size=size, color=TEXT1, line=dict(color=SURFACE, width=2)), cliponaxis=False,
+        customdata=[f"<b>Projected {lab}</b><br>{p:.1f} projected on average<br>{a:.1f} scored on average<br>"
+                    f"{n:,} player-gameweeks" for lab, p, a, n in
+                    zip(cal["label"], cal["projected"], cal["actual"], cal["players"])],
+        hovertemplate="%{customdata}<extra></extra>"))
+    _layout(fig, 320, x_title="Projected points", y_title="Points actually scored")
+    fig.update_xaxes(range=[0, top])
+    fig.update_yaxes(range=[0, top])
+    return fig
+
+
+def captain_race(card):
+    """Captain points over the season (doubled): the model's top projection each gameweek against the
+    player most managers captained."""
+    df = card.dropna(subset=["crowd_pts"])
+    if df.empty:
+        return None
+    mine, crowd = (2 * df["captain_pts"]).cumsum(), (2 * df["crowd_pts"]).cumsum()
+    fig = go.Figure()
+    fig.add_trace(_line(df["gw"], crowd, "Most-captained player", OUTLINE,
+                        [f"GW{g}: {_e(c)} scored {2 * p:.0f} as captain · running total {t:.0f}"
+                         for g, c, p, t in zip(df["gw"], df["crowd"], df["crowd_pts"], crowd)], dash="dot"))
+    fig.add_trace(_line(df["gw"], mine, "This model's captain", TEXT1,
+                        [f"<b>GW{g}</b>: {_e(c)} scored {2 * p:.0f} as captain · running total {t:.0f}"
+                         for g, c, p, t in zip(df["gw"], df["captain"], df["captain_pts"], mine)]))
+    _layout(fig, 320, y_title="Captain points, running total")
+    _gw_axis(fig, df["gw"])
+    return fig
+
+
+def season_rank(hist):
+    """Overall rank after each gameweek (log scale, better is up)."""
+    df = hist.dropna(subset=["overall_rank"])
+    df = df[df["overall_rank"] > 0]
+    if df.empty:
+        return None
+    fig = go.Figure(_line(df["gw"], df["overall_rank"], "Overall rank", TEXT1,
+                          [f"<b>GW{g}</b><br>Overall rank {int(r):,}" for g, r in zip(df["gw"], df["overall_rank"])]))
+    _layout(fig, 300, y_title="Overall rank", legend=False)
+    _gw_axis(fig, df["gw"])
+    vals, text = _rank_ticks(df["overall_rank"].min(), df["overall_rank"].max())
+    fig.update_yaxes(type="log", autorange="reversed", tickvals=vals, ticktext=text)
+    return fig
+
+
+def season_lineups(hist):
+    """Per gameweek: what the model's line-up and captain from the same squad would have scored, minus
+    what the team scored. Above zero, the model's choices would have scored more. GW1 has no projection."""
+    df = hist.dropna(subset=["model"])
+    if df.empty:
+        return None
+    diff = df["model"] - df["points"]
+    colors = [ABOVE if d > 0 else BELOW for d in diff]
+    fig = go.Figure(go.Bar(
+        x=df["gw"], y=diff, marker=dict(color=colors, cornerradius=4), width=0.6,
+        text=[f"{d:+.0f}".replace("-", "−") if d else "0" for d in diff], textposition="outside", cliponaxis=False,
+        textfont=dict(color=TEXT1, size=11, family=FONT), outsidetextfont=dict(color=TEXT1, size=11, family=FONT),
+        insidetextfont=dict(color=TEXT1, size=11, family=FONT),
+        customdata=[f"<b>GW{g}</b>{' · ' + _e(c) if isinstance(c, str) else ''}<br>You scored {p:.0f}<br>"
+                    f"The model's line-up and captain: {m:.0f}" for g, c, p, m in
+                    zip(df["gw"], df["chip"], df["points"], df["model"])],
+        hovertemplate="%{customdata}<extra></extra>"))
+    fig.add_hline(y=0, line=dict(color=OUTLINE, width=1))
+    _layout(fig, 300, y_title="Model's line-up minus yours", legend=False)
+    _gw_axis(fig, df["gw"])
+    span = float(diff.abs().max() or 1) * 1.3
+    fig.update_yaxes(range=[-span, span], zeroline=False)
+    return fig

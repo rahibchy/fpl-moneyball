@@ -9,7 +9,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from fpl import charts, data, model, scout, squad, ui
+from fpl import backtest, charts, data, model, scout, squad, ui
 
 st.set_page_config(page_title="FPL Moneyball", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
 
@@ -160,6 +160,7 @@ div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"] p {{ color
 .kpi b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-size: 28px; line-height: 32px; color: {TEXT1}; }}
 .kpi b.pos {{ color: {GOOD_TEXT}; }}
 .kpi span {{ color: {TEXT3}; font-size: 12px; }}
+.kpis.four {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }}
 .pitch {{ position: relative; border-radius: 12px; padding: 14px 4px 6px; overflow: hidden;
          background: repeating-linear-gradient(180deg, {BRAND} 0 52px, #420849 52px 104px); }}
 .pitch-lines {{ position: absolute; inset: 8px; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; pointer-events: none; }}
@@ -287,13 +288,38 @@ table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vert
 
 
 # --- 1. DATA -----------------------------------------------------------------------------
+@st.cache_data(ttl=3600, show_spinner=False)
+def core():
+    """The raw bootstrap-static and fixtures, once an hour (the replay needs them as they came)."""
+    return data.fetch_core()
+
+
 @st.cache_data(ttl=3600, show_spinner="Loading the latest FPL data...")
 def load():
     """Fetch and score everything once an hour. The deadline countdown is computed outside this
     function, at render time, so it doesn't freeze for an hour."""
-    static, fixtures = data.fetch_core()
+    static, fixtures = core()
     meta, teams, runs, players = model.build(static, fixtures)
     return meta, teams, runs, players, datetime.now(timezone.utc)
+
+
+@st.cache_data(ttl=3600, show_spinner="Replaying the model on every gameweek since GW1...")
+def track_record(stamp):
+    """The model re-run before every finished gameweek, against what happened (fpl/backtest.py).
+    stamp (the data time) refreshes it hourly. Returns (replay rows, per-gameweek scorecard,
+    calibration, typical error, the per-gameweek stats it was scored on)."""
+    static, fixtures = core()
+    lives = data.fetch_live(backtest.finished_events(static))
+    rep = backtest.replay(static, fixtures, lives)
+    if rep.empty:
+        return rep, pd.DataFrame(), pd.DataFrame(), float("nan"), backtest.live_frame(lives)
+    return (rep, backtest.scorecard(rep, static), backtest.calibration(rep), backtest.typical_error(rep),
+            backtest.live_frame(lives))
+
+
+@st.cache_data(ttl=600, show_spinner="Loading your season...")
+def team_season(team_id, events):
+    return data.fetch_team_picks(team_id, list(events))
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -472,6 +498,33 @@ with transfers:
                             + (f' {more} more in All players.' if more > 0 else '') + '</p>', unsafe_allow_html=True)
 
 # --- 3. MY TEAM --------------------------------------------------------------------------
+# --- Chart helpers (My team and Insights) ---------------------------------------------
+PLOT_CONFIG = {"displayModeBar": False, "responsive": True}
+
+
+def chart_heading(title, how, help=None):
+    """A chart's title (the finding or question), one line on how to read it, and the method behind a ?."""
+    if help:  # the ? sits beside the title, so the caption is its own element (pulled up under the title)
+        st.markdown(f'<h3 class="ch">{title}</h3>', unsafe_allow_html=True, help=help)
+        st.markdown(f'<p class="how">{how}</p>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<h3 class="ch">{title}</h3><p class="how" style="margin-top:0">{how}</p>', unsafe_allow_html=True)
+
+
+def plot(fig, empty, key=None):
+    """A chart, or a line saying why there isn't one yet (early season, nothing to show). key: gives the
+    chart a CSS class, st-key-<key>, for styles that apply to one chart only."""
+    if fig is None:
+        st.info(empty)
+    else:
+        st.plotly_chart(fig, width="stretch", theme=None, config=PLOT_CONFIG, key=key)
+
+
+def table_view(df, columns, config):
+    with st.expander("Show the numbers"):
+        st.dataframe(df[columns], hide_index=True, column_config=config, width="stretch")
+
+
 def show_team(t):
     entry, picks = t["entry"], t["picks"]
     if not picks:
@@ -571,7 +624,56 @@ def show_team(t):
                                              cards=(small.get(o["out"]), buys.get(o["in"]))))
         st.markdown("".join(rows_html) or '<p class="sub">No transfer adds expected points to your best XI right '
                     "now: save the free transfer.</p>", unsafe_allow_html=True)
+    if my_team.open is not False:
+        show_season(t)
     return tuple(int(i) for i in sq["id"])
+
+
+def show_season(t):
+    """The team's season: overall rank, and per gameweek what the model's line-up and captain from the
+    same squad would have scored against what the team scored."""
+    rep, _, _, _, live = track_record(loaded_at)
+    played = [h["event"] for h in t["history"].get("current", [])]
+    if not played:
+        return
+    try:
+        picks = team_season(int(t["entry"]["id"]), tuple(played))
+    except requests.RequestException:
+        st.caption("Couldn't load this team's past gameweeks from FPL just now.")
+        return
+    positions = dict(zip(all_players["id"], all_players["position"]))
+    hist = backtest.team_history(picks, t["history"], rep, live, positions)
+    if hist.empty:
+        return
+    judged = hist.dropna(subset=["model"])
+    st.markdown(f'<h2 class="sec" style="font-size:22px;margin-top:18px">Your season, GW{played[0]}–{played[-1]}</h2>',
+                unsafe_allow_html=True,
+                help="Before every gameweek, the model is re-run with only what was known at that deadline "
+                     "(see Insights, How good is the model?). From the squad you actually had that week, it picks "
+                     "its own XI and captain; both line-ups are then scored on what happened, with FPL's "
+                     "auto-subs and the chip you played. Transfers and hits are not replayed. GW1 has no "
+                     "projection: no matches had been played.")
+    if len(judged):
+        gap = judged["model"].sum() - judged["points"].sum()
+        verdict = (f"your own line-ups and captains scored <b>{-gap:.0f} more</b>" if gap < 0 else
+                   f"the model's would have scored <b>{gap:.0f} more</b>" if gap > 0 else "it's level")
+        st.markdown(f'<p class="sub">From the squads you had in GW{int(judged["gw"].min())}–{int(judged["gw"].max())}, '
+                    f'{verdict}: {judged["points"].sum():.0f} against the model\'s {judged["model"].sum():.0f}.</p>',
+                    unsafe_allow_html=True)
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        chart_heading("Overall rank", "After each gameweek. Up is better.")
+        plot(charts.season_rank(hist), "No rank yet.")
+    with c2:
+        chart_heading("Your line-ups against the model's",
+                      "Same squad each week. Purple: the model's picks would have scored more; grey: yours did.")
+        plot(charts.season_lineups(hist), "The comparison starts in GW2.")
+    table_view(hist.assign(diff=hist["model"] - hist["points"]), ["gw", "points", "model", "diff", "overall_rank", "chip"],
+               {"gw": st.column_config.NumberColumn("GW", format="%d"),
+                "points": st.column_config.NumberColumn("You", format="%d"),
+                "model": st.column_config.NumberColumn("Model's line-up", format="%d"),
+                "diff": st.column_config.NumberColumn("Difference", format="%+d"),
+                "overall_rank": st.column_config.NumberColumn("Overall rank", format="%d"), "chip": "Chip"})
 
 
 MY_SQUAD = ()  # filled in when a team loads; Insights rings these players
@@ -604,9 +706,6 @@ with my_team:
         del st.query_params["team"]
 
 # --- 4. INSIGHTS -------------------------------------------------------------------------
-PLOT_CONFIG = {"displayModeBar": False, "responsive": True}
-
-
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=16)
 def position_figures(pos, stamp):
     """Value and ownership maps for one position. stamp (the data time) refreshes the cache hourly."""
@@ -620,27 +719,65 @@ def league_figures(stamp):
             charts.team_strength(teams, data.badge_url))
 
 
-def chart_heading(title, how, help=None):
-    """A chart's title (the finding or question), one line on how to read it, and the method behind a ?."""
-    if help:  # the ? sits beside the title, so the caption is its own element (pulled up under the title)
-        st.markdown(f'<h3 class="ch">{title}</h3>', unsafe_allow_html=True, help=help)
-        st.markdown(f'<p class="how">{how}</p>', unsafe_allow_html=True)
-    else:
-        st.markdown(f'<h3 class="ch">{title}</h3><p class="how" style="margin-top:0">{how}</p>', unsafe_allow_html=True)
-
-
-def plot(fig, empty, key=None):
-    """A chart, or a line saying why there isn't one yet (early season, nothing to show). key: gives the
-    chart a CSS class, st-key-<key>, for styles that apply to one chart only."""
-    if fig is None:
-        st.info(empty)
-    else:
-        st.plotly_chart(fig, width="stretch", theme=None, config=PLOT_CONFIG, key=key)
-
-
-def table_view(df, columns, config):
-    with st.expander("Show the numbers"):
-        st.dataframe(df[columns], hide_index=True, column_config=config, width="stretch")
+def show_track_record():
+    """How good is the model? Its projections for every past gameweek, made with only what was known
+    before that deadline, against what happened."""
+    rep, card, cal, err, _ = track_record(loaded_at)
+    st.markdown('<h3 class="kick">How good is the model?</h3>', unsafe_allow_html=True)
+    if card.empty:
+        st.info("The track record starts once two gameweeks have been played.")
+        return
+    first, last = int(card["gw"].min()), int(card["gw"].max())
+    wins = int((card["model_corr"].round(2) > card["baseline_corr"].round(2)).sum())
+    ties = int((card["model_corr"].round(2) == card["baseline_corr"].round(2)).sum())
+    mine, crowd = 2 * card["captain_pts"].sum(), 2 * card["crowd_pts"].sum()
+    st.markdown(
+        f'<p class="sub">Replayed from the start of the season: before each of GW{first}–{last}, the model is re-run '
+        'with only what was known at that deadline, then checked against what happened. GW1 has no projection, '
+        'because no matches had been played.</p>'
+        '<div class="kpis four">'
+        f'<div class="kpi"><b class="num">{wins} of {len(card)}</b><span>gameweeks it ranked players better than '
+        f'points per game{f" ({ties} level)" if ties else ""}</span></div>'
+        f'<div class="kpi"><b class="num">{card["model_corr"].mean():.2f}</b><span>average rank correlation '
+        f'(points per game: {card["baseline_corr"].mean():.2f})</span></div>'
+        f'<div class="kpi"><b class="num">{err:.1f} pts</b><span>average miss per gameweek, for the 60 highest '
+        'projections</span></div>'
+        f'<div class="kpi"><b class="num">{mine:.0f} v {crowd:.0f}</b><span>captain points: its top pick v the '
+        'most-captained player</span></div></div>', unsafe_allow_html=True)
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        chart_heading("Ranking players, week by week",
+                      "How well each week's projections put players in the order they scored. 1 is perfect.",
+                      help="Spearman rank correlation between projected and actual points, over every player who "
+                           "had played before that gameweek. The grey line is a simple rival: each player's points "
+                           "per appearance so far, with the same fitness rule and doubles counted. Football is "
+                           "noisy, so even a good model scores well below 1.")
+        plot(charts.track_accuracy(card), "Not enough gameweeks yet.")
+    with c2:
+        chart_heading("Did the projections mean what they said?",
+                      "Players grouped by projected points, against what they scored on average.",
+                      help="A dot on the dotted diagonal means players projected that many points scored that many "
+                           "on average. Bigger dots stand for more player-gameweeks. Past injury news isn't "
+                           "public, so a player who missed the previous gameweek counts as 50% likely to play; "
+                           "players who were actually injured pull the higher bands down.")
+        plot(charts.track_calibration(cal), "Not enough gameweeks yet.")
+        table_view(cal, ["label", "projected", "actual", "players"],
+                   {"label": "Projected", "projected": st.column_config.NumberColumn("Average projected", format="%.2f"),
+                    "actual": st.column_config.NumberColumn("Average scored", format="%.2f"),
+                    "players": st.column_config.NumberColumn("Player-gameweeks", format="%d")})
+    chart_heading("Captains: the model against the crowd",
+                  "Running total of captain points: the model's top projection each week, and the player most "
+                  "managers captained.",
+                  help="The model's captain is simply its highest projection that gameweek, from all players. The "
+                       "crowd's is FPL's most-captained player. Weeks where the model loses are shown too.")
+    plot(charts.captain_race(card), "Not enough gameweeks yet.")
+    table_view(card, ["gw", "captain", "captain_xp", "captain_pts", "crowd", "crowd_pts", "model_corr", "baseline_corr"],
+               {"gw": st.column_config.NumberColumn("GW", format="%d"), "captain": "Model's captain",
+                "captain_xp": st.column_config.NumberColumn("Projected", format="%.1f"),
+                "captain_pts": st.column_config.NumberColumn("Scored", format="%d"),
+                "crowd": "Most captained", "crowd_pts": st.column_config.NumberColumn("Scored", format="%d"),
+                "model_corr": st.column_config.NumberColumn("Model rank corr.", format="%.2f"),
+                "baseline_corr": st.column_config.NumberColumn("Points-per-game rank corr.", format="%.2f")})
 
 
 with insights:
@@ -721,6 +858,7 @@ with insights:
         table_view(teams.sort_values("xg_for", ascending=False), ["name", "xg_for", "xg_against"],
                    {"name": "Club", "xg_for": st.column_config.NumberColumn("xG per match", format="%.2f"),
                     "xg_against": st.column_config.NumberColumn("xG conceded per match", format="%.2f")})
+        show_track_record()
 
 # --- 5. CAPTAIN --------------------------------------------------------------------------
 with captain:

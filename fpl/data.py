@@ -44,6 +44,28 @@ def fetch_histories(player_ids, workers=4):
         return dict(pool.map(one, player_ids))
 
 
+def fetch_live(events, workers=6):
+    """Every player's stats for each gameweek in events (event/{gw}/live): {gameweek: JSON}. One request a
+    gameweek, so a whole season is under 40 requests."""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return dict(zip(events, pool.map(lambda gw: get_json(f"event/{gw}/live/"), events)))
+
+
+def fetch_team_picks(team_id, events, workers=6):
+    """A team's picks for each gameweek in events: {gameweek: JSON or None}. None for a gameweek before the
+    team started (FPL answers 404)."""
+    def one(gw):
+        try:
+            return get_json(f"entry/{int(team_id)}/event/{gw}/picks/", timeout=15)
+        except requests.HTTPError as error:
+            if error.response is not None and error.response.status_code == 404:
+                return None
+            raise
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return dict(zip(events, pool.map(one, events)))
+
+
 class TeamNotFound(Exception):
     pass
 

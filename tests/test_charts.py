@@ -156,3 +156,26 @@ def test_breakdown_skips_empty_parts_and_keeps_negatives():
     assert list(fig.data[0].x) == [4.0, -1.5] and list(fig.data[1].x) == [2.0, 0.0]
     assert [t.marker.color for t in fig.data] == list(charts.COMPARE[:2])
     assert charts.compare_breakdown([{"id": 1, "web_name": "A", "g": 0.0}], parts) is None
+
+
+def test_track_record_charts_compare_the_model_with_a_grey_rival():
+    card = pd.DataFrame({"gw": [2, 3], "model_corr": [0.4, 0.5], "baseline_corr": [0.3, 0.5],
+                         "captain": ["A", "B"], "captain_pts": [8.0, 2.0], "crowd": ["C", "C"], "crowd_pts": [13.0, 9.0]})
+    fig = charts.track_accuracy(card)
+    assert [t.name for t in fig.data] == ["Points per game so far", "This model"]
+    assert fig.data[0].line.color == charts.OUTLINE and fig.data[1].line.color == charts.TEXT1
+    race = charts.captain_race(card)
+    assert list(race.data[1].y) == [16, 20] and list(race.data[0].y) == [26, 44]   # doubled, running totals
+    cal = pd.DataFrame({"projected": [0.4, 2.5], "actual": [0.8, 2.5], "players": [100, 10], "label": ["0–1", "2–3"]})
+    assert charts.track_calibration(cal).data[1].x[1] == 2.5
+    assert charts.track_accuracy(card.iloc[0:0]) is None
+
+
+def test_season_charts_skip_gw1_and_round_the_rank_axis():
+    hist = pd.DataFrame({"gw": [1, 2, 3], "points": [41.0, 121.0, 36.0], "model": [float("nan"), 106.0, 40.0],
+                         "overall_rank": [6_875_541, 912_695, 2_523_055], "chip": [None, "bboost", None]})
+    bars = charts.season_lineups(hist)
+    assert list(bars.data[0].x) == [2, 3] and list(bars.data[0].y) == [-15, 4]
+    rank = charts.season_rank(hist)
+    assert rank.layout.yaxis.autorange == "reversed"
+    assert list(rank.layout.yaxis.ticktext) == ["1M", "2M", "5M"]

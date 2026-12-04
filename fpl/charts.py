@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from .theme import (ABOVE, BELOW, BORDER, COMPARE, FONT, OUTLINE, RAISED, REFERENCE, SURFACE, TEXT1, TEXT2,
+from .theme import (ABOVE, BELOW, BORDER, COMPARE, FONT, OUTLINE, REFERENCE, SURFACE, TEXT1, TEXT2,
                     TEXT3)
 from .theme import BAD_MARK as BAD
 from .theme import GOOD_MARK as GOOD

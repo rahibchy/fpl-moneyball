@@ -212,7 +212,8 @@ def deadline_bar(meta, loaded_at, now=None):
     """The header band: the brand on the left; on the right the next deadline, with the time left as
     the biggest number (the one thing every visit needs), and how fresh the data is."""
     fresh = f'Data {num(f"{loaded_at:%H:%M}")} UTC · {escape(meta["season"])}'
-    brand = f'<div class="brand"><b>FPL Moneyball</b><span>Value for money from live FPL data · {fresh}</span></div>'
+    brand = (f'<div class="brand"><b>FPL Moneyball</b><span class="tag">Value for money from live FPL data</span>'
+             f'<span class="fresh">{fresh}</span></div>')
     if meta.get("next_deadline"):
         deadline = datetime.fromisoformat(meta["next_deadline"].replace("Z", "+00:00"))
         left = countdown(deadline, now)

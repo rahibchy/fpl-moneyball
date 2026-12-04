@@ -31,9 +31,13 @@ header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
 .topbar {{ display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; padding: 34px 0 20px; margin: -16px 0 6px;
           background: {BRAND}; box-shadow: 0 0 0 100vmax {BRAND}; clip-path: inset(0 -100vmax); position: relative;
           color: {ON_BRAND_MUTED}; font-size: 14px; }}
-.topbar::after {{ content: ""; position: absolute; left: -100vmax; right: -100vmax; bottom: 0; height: 4px;
+[data-testid="stMain"] {{ overflow-x: hidden; }}
+.topbar::after {{ content: ""; position: absolute; left: calc(50% - 50vw); width: 100vw; bottom: 0; height: 4px;
                  background: linear-gradient(90deg, {ACCENT[0]}, {ACCENT[1]}); }}
 .topbar .brand {{ margin-right: auto; }}
+[data-testid="stMainMenuButton"], [data-testid="stStatusWidget"] {{ background: {SURFACE}; border-radius: 16px;
+                                                                    box-shadow: 0 0 0 1px {BORDER}; }}
+.topbar .fresh {{ display: block; font-size: 13px; }}
 .topbar .brand b {{ display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px;
                    line-height: 32px; color: {ON_BRAND}; letter-spacing: 0.2px; }}
 .topbar .brand span {{ font-size: 14px; }}
@@ -252,7 +256,7 @@ table.cmp td .cue {{ font-style: normal; font-size: 10px; margin-left: 5px; vert
 @media (max-width: 640px) {{
   .block-container {{ padding-left: 12px; padding-right: 12px; }}
   .topbar .brand b, .topbar .dl-left {{ font-size: 24px; line-height: 26px; }}
-  .topbar .brand span {{ display: none; }}
+  .topbar .brand .tag {{ display: none; }}
   .topbar .dl {{ text-align: left; }}
   .pt {{ width: 66px; }}
   .pitch-row {{ gap: 2px; }}

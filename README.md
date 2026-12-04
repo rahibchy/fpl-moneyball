@@ -10,6 +10,8 @@ A live dashboard for Fantasy Premier League managers. It answers the questions y
 
 ![Insights: value map, differentials, finishing, the market and team strength](docs/insights.png)
 
+![All players: search, filters, and fixtures coloured by difficulty](docs/all-players.png)
+
 ![Compare: up to three players side by side](docs/compare.png)
 
 | | |
@@ -103,6 +105,7 @@ docs/design-principles.md  design research brief with sources
 docs/dashboard.png         screenshots used in this README
 docs/my-team.png
 docs/insights.png
+docs/all-players.png
 docs/compare.png
 ```
 

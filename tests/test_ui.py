@@ -105,3 +105,6 @@ def test_compare_table_three_players_ties_and_gaps():
     assert 'class="up"' not in html and 'class="down"' not in html            # tie between the two real values
     cheap = ui.compare_table(rows[:2], {}, ("#1", "#2"), [("Price", "price", ui.price, False)])
     assert 'class="up"' not in cheap                                           # same price: no winner
+    close = [card_row(id=1, code=1, xp_next=5.04), card_row(id=2, code=2, xp_next=5.01)]
+    html = ui.compare_table(close, {}, ("#1", "#2"), [("Pts", "xp_next", lambda v: f"{v:.1f}", True)])
+    assert 'class="up"' not in html and 'class="down"' not in html            # both show 5.0: a tie

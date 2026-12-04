@@ -597,8 +597,11 @@ def league_figures(stamp):
 
 def chart_heading(title, how, help=None):
     """A chart's title (the finding or question), one line on how to read it, and the method behind a ?."""
-    st.markdown(f'<h3 class="ch">{title}</h3>', unsafe_allow_html=True, help=help)
-    st.markdown(f'<p class="how">{how}</p>', unsafe_allow_html=True)
+    if help:  # the ? sits beside the title, so the caption is its own element (pulled up under the title)
+        st.markdown(f'<h3 class="ch">{title}</h3>', unsafe_allow_html=True, help=help)
+        st.markdown(f'<p class="how">{how}</p>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<h3 class="ch">{title}</h3><p class="how" style="margin-top:0">{how}</p>', unsafe_allow_html=True)
 
 
 def plot(fig, empty):

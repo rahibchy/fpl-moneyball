@@ -1,5 +1,7 @@
 # FPL Moneyball: design principles for the redesign
 
+> This is the working brief from the December 2026 redesign, kept as a record. The dated revision notes in section 2 replace the rules they mention, and the page layout has moved on since. For the app as it is now, see [features.md](features.md); the current colours are in [`fpl/theme.py`](../fpl/theme.py).
+
 Brief for redesigning `app.py`, 4 December 2026. Each rule names the element it governs and its source (numbers in brackets refer to the list at the end). All contrast and colour-blind figures were computed by script; the FPL palette was read from the live site's CSS that day.
 
 **The user's moment.** A manager on a phone, hours before the deadline, asking: *who do I bring in for my budget? Is my captain fit, with a soft fixture? Is the player I'm eyeing actually good value?* The first screen answers the first question; the other two are one tap away.

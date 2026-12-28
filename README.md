@@ -99,3 +99,7 @@ docs/               method, features, design notes, screenshots
 [All known limitations](docs/how-the-model-works.md#limitations)
 
 Unofficial fan project, not affiliated with the Premier League or Fantasy Premier League. Player photos, club badges and data belong to their owners and are loaded from the official sources. The screenshots in `docs/` show some of them.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). It does not cover FPL data, player photos or club badges.

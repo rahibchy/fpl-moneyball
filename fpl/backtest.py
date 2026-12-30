@@ -87,12 +87,12 @@ def fixtures_as_of(fixtures, k):
 
 def project_gameweek(static, fixtures, live, k):
     """The model's projection for gameweek k, made with only what was known before k's deadline.
-    Returns players with xp_next (and the model's other columns), or None if nothing had been played."""
+    Returns players with xp_next, xp_5 (and the model's other columns), or None if nothing had been played."""
     s, fx = static_as_of(static, live, fixtures, k), fixtures_as_of(fixtures, k)
     teams = model.team_table(s, fx)
     if not model.season_started(teams):
         return None
-    _, _, _, players = model.build(s, fx, horizon=1)
+    _, _, _, players = model.build(s, fx)
     return players
 
 
@@ -114,7 +114,7 @@ def replay(static, fixtures, lives):
         pts = before.groupby("id")["total_points"].sum()
         matches = teams_playing(fixtures, k)
         actual = live[live["gw"] == k].set_index("id")
-        p = players[["id", "web_name", "position", "team", "xp_next", "available"]].copy()
+        p = players[["id", "web_name", "position", "team", "xp_next", "xp_5", "available"]].copy()
         p["gw"] = k
         p["matches"] = p["team"].map(matches).fillna(0)
         ppg = (p["id"].map(pts).fillna(0) / p["id"].map(apps).replace(0, np.nan)).fillna(0)
@@ -229,11 +229,10 @@ def team_history(picks_by_gw, history, rep, live, positions):
 
 
 # --- How close is too close to call ------------------------------------------------------------
-# Measured on the replay of 2026/27, GW2-13: among each week's 60 highest projections, pairs closer than
-# these gaps finished in the projected order only about half the time (55% within 2 points for one
-# gameweek, 54% within 6 points over five). Used until the replay has been run on this server (tie_gaps).
-# Measured on GW2–13 of 2026/27 when this was written; used until the page has replayed the live season
-TIE_DEFAULTS = {"week": 2.0, "window": 6.0, "week_acc": 0.55, "window_acc": 0.54, "source": "GW2–13 of 2026/27"}
+# Measured on the replay of 2026/27, GW2-16: among each week's 60 highest projections, pairs closer than
+# these gaps finished in the projected order only about half the time (55% within 1 point for one
+# gameweek, 53% within 6 points over five). Used until the replay has been run on this server (tie_gaps).
+TIE_DEFAULTS = {"week": 1.0, "window": 6.0, "week_acc": 0.55, "window_acc": 0.53, "source": "GW2–16 of 2026/27"}
 WEEK_BINS = (0, 0.25, 0.5, 1, 1.5, 2, 3, 5, 100)
 WINDOW_BINS = (0, 0.5, 1, 2, 3, 4, 6, 8, 12, 100)
 
@@ -267,9 +266,10 @@ def _threshold(pairs, bins, enough=100, sure=0.6):
     return gap, float(below.mean()) if len(below) else float("nan")
 
 
-def tie_gaps(rep, horizon=5):
+def tie_gaps(rep, horizon=model.HORIZON):
     """How far apart two projections must be before the model's order is worth trusting, measured on the
-    replay: for one gameweek, and for `horizon`-gameweek windows (weekly projections summed)."""
+    replay: for one gameweek, and for `horizon`-gameweek windows. A window is judged on the projection made
+    before its first deadline, as the app shows it, not on later weekly ones that had seen some of the results."""
     judged = rep[rep["played_before"]]
     if judged["gw"].nunique() < 3:
         return dict(TIE_DEFAULTS)
@@ -279,8 +279,9 @@ def tie_gaps(rep, horizon=5):
     for k in gws:
         span = [g for g in gws if k <= g < k + horizon]
         if len(span) == horizon:
-            w = judged[judged["gw"].isin(span)].groupby("id")[["xp_next", "actual"]].sum().reset_index()
-            windows.append(w.assign(gw=k))
+            scored = rep[rep["gw"].isin(span)].groupby("id")["actual"].sum()
+            w = judged[judged["gw"] == k]
+            windows.append(pd.DataFrame({"gw": k, "xp_next": w["xp_5"], "actual": w["id"].map(scored)}))
     if not windows:
         return {**TIE_DEFAULTS, "week": week, "week_acc": week_acc, "source": f"GW{gws[0]}–{gws[-1]}"}
     window, window_acc = _threshold(_pairs(pd.concat(windows)), WINDOW_BINS)

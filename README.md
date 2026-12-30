@@ -45,7 +45,7 @@ The app checks itself. It re-runs the model before every past gameweek using onl
 | Average miss for each week's 60 highest projections | **2.9 points** | |
 | Captain points from its top pick | **228** | 224 for the most-captained player |
 
-So it ranks players a little better than points per game, and its captain picks have done about as well as following the crowd (they were 10 points behind after gameweek 13). Close calls are near a coin toss: players within 3 points of each other over five gameweeks finished in the projected order only 53% of the time, so the app marks them as level. The live site updates these figures as the season goes on.
+So it ranks players a little better than points per game, and its captain picks have done about as well as following the crowd (they were 10 points behind after gameweek 13). Close calls are near a coin toss: players within 6 points of each other over five gameweeks finished in the projected order only 53% of the time, so the app marks them as level. The live site updates these figures as the season goes on.
 
 ![Track record: weekly ranking accuracy, projected against actual points, and captain points](docs/track-record.png)
 

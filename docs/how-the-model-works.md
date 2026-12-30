@@ -32,14 +32,14 @@ The model is in [`fpl/model.py`](../fpl/model.py), the team advice in [`fpl/squa
 
 **Your season.** The same replay scores your own team. From the squad you had each week, the model picks its XI and captain, and both line-ups are scored with FPL's rules, automatic substitutions and chips.
 
-**How sure is a ranking?** Every pair of players among each week's top 60 projections is checked: did the one projected higher score more? Below a certain gap that happens barely more often than a coin toss. Players inside the gap are marked **=** (level). The app measures it again as the season goes on, and it moves around:
+**How sure is a ranking?** Every pair of players among each week's top 60 projections is checked: did the one projected higher score more? For five gameweeks, the projection is the one made before the first of them. Below a certain gap that happens barely more often than a coin toss. Players inside the gap are marked **=** (level). The app measures it again as the season goes on, and it moves around:
 
 | Replay of 2026/27 | One gameweek | Five gameweeks |
 |---|---|---|
-| GW2 to GW13 | 2 points (55% in the right order) | 6 points (54%) |
-| GW2 to GW16 | 1 point (55%) | 3 points (53%) |
+| GW2 to GW13 | 2 points (55% in the right order) | 12 points (52%) |
+| GW2 to GW16 | 1 point (55%) | 6 points (53%) |
 
-Until the replay has run on the server, the app uses the GW2 to GW13 figures.
+Until the replay has run on the server, the app uses the GW2 to GW16 figures.
 
 **Chance of a haul.** Each captain option gets 20,000 simulated matches, built from the same pieces as the projection: whether he plays and for 60 minutes, goals and assists as random (Poisson) draws, goals conceded, saves, defensive contributions, and bonus tied to his returns. The simulations average to the projection. Checked on GW2 to GW13 of 2026/27, over each week's 40 highest projections (480 player-weeks), the model expected 9% to reach 10 points and 8% did. The highest chances ran too high: for the 60 highest, it expected 16% and 12% did. Read them as a ranking more than exact odds.
 

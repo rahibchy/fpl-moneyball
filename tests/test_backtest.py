@@ -2,6 +2,7 @@
 follows FPL's rules (no network)."""
 import copy
 
+import pandas as pd
 import pytest
 
 from fpl import backtest, model
@@ -71,6 +72,22 @@ def test_replay_starts_at_gw2_and_scores_against_what_happened(league):
     assert len(card) == 9 and {"model_corr", "baseline_corr", "captain"} <= set(card.columns)
     cal = backtest.calibration(rep)
     assert cal["players"].sum() == rep["played_before"].sum()
+
+
+def test_five_week_gaps_judge_the_projection_made_before_the_first_week(league):
+    static, fixtures = league
+    lives = lives_from(static)
+    before = backtest.replay(static, fixtures, lives)
+    for e in lives[7]["elements"]:   # what happens in GW7 can't change the five-week projection made before GW6
+        e["stats"].update(expected_goals="5.0", minutes="90")
+    after = backtest.replay(static, fixtures, lives)
+    assert after.loc[after["gw"] <= 7, "xp_5"].equals(before.loc[before["gw"] <= 7, "xp_5"])
+    # Early five-week projections in the right order, later weekly ones misleading: the early ones are judged
+    n = 40
+    rep = pd.concat([pd.DataFrame({"id": range(n), "gw": gw, "played_before": True, "xp_next": range(n, 0, -1),
+                                   "xp_5": [0.5 * i for i in range(n)], "actual": [float(i) for i in range(n)]})
+                     for gw in range(2, 9)])
+    assert backtest.tie_gaps(rep)["window"] == 0
 
 
 def squad_rows():

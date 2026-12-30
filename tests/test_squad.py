@@ -151,6 +151,52 @@ def test_current_lineup_auto_subs_and_passes_the_armband():
     assert sq.current_lineup(squad)[1] is None
 
 
+def test_a_captain_without_a_match_gives_up_his_place():
+    squad = make_squad().assign(available=1.0)
+    order = [1, 3, 4, 5, 6, 8, 9, 10, 11, 13, 14, 2, 7, 12, 15]
+    squad["slot"] = squad["id"].map({pid: slot for slot, pid in enumerate(order, start=1)})
+    assert 3 in sq.current_lineup(squad)[0]
+    playing = set(squad["team"]) - {1}                # club 1 (keeper 1 and captain 3) has a blank
+    xi, captain = sq.current_lineup(squad, playing)
+    assert captain == 8 and not {1, 3} & set(xi) and {2, 7} <= set(xi)
+
+
+def test_with_four_from_one_club_the_next_sale_is_one_of_them():
+    squad = make_squad()
+    squad.loc[squad["id"].isin([3, 4, 8, 13]), "team"] = 40
+    pool = players_pool(squad)
+    options = sq.transfer_options(squad, pool, bank=5.0, min_minutes=0)
+    assert options and {o["out"] for o in options} <= {3, 4, 8, 13}
+    by_id = pool.set_index("id")
+    assert sq.best_swap(squad, by_id.loc[100].to_dict() | {"id": 100}, bank=5.0)[0] == 8
+    keeper = by_id.loc[102].to_dict() | {"id": 102}   # none of the four is a keeper
+    assert sq.best_swap(squad, keeper, bank=5.0) == (None, None)
+    assert sq.swap_blocker(squad, keeper, bank=5.0) == "over"
+
+
+def test_the_next_transfer_starts_from_the_team_after_the_first():
+    squad = make_squad()
+    pool = players_pool(squad)
+    path = sq.transfer_path(squad, pool, bank=0.0, steps=5, min_minutes=0)
+    first = sq.transfer_options(squad, pool, 0.0, min_minutes=0)[0]
+    assert (path[0]["out"], path[0]["in"]) == (first["out"], first["in"])
+    before, bank = squad, 0.0
+    for step in path:
+        after = step["squad"]
+        assert set(after["id"]) == set(before["id"]) - {step["out"]} | {step["in"]}
+        assert after["position"].value_counts().to_dict() == squad["position"].value_counts().to_dict()
+        sold = before.set_index("id").at[step["out"], "sell"]
+        paid = after.set_index("id").at[step["in"], "sell"]
+        assert step["bank_after"] == pytest.approx(bank + sold - paid) and step["bank_after"] >= 0
+        assert after["team"].value_counts().max() <= 3
+        assert step["gain"] == pytest.approx(sq.squad_strength(sq._rows(after, "xp_5"))
+                                             - sq.squad_strength(sq._rows(before, "xp_5")))
+        before, bank = after, step["bank_after"]
+    bought = [step["in"] for step in path]
+    assert len(set(bought)) == len(bought) and not set(bought) & {step["out"] for step in path}
+    assert len(sq.transfer_path(squad, pool, bank=0.0, steps=1, min_minutes=0)) == 1
+
+
 def test_transfer_search_keeps_second_best_target_when_best_is_taken():
     squad = make_squad()
     pool = players_pool(squad)

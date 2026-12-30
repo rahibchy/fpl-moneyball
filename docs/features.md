@@ -1,6 +1,6 @@
 # What each tab does
 
-Screenshots on this page were taken on 4 December 2026, before the GW14 deadline. [Back to the README](../README.md)
+My team, Insights and Accuracy were photographed on 30 December 2026, before the GW19 deadline; the other screenshots are from 4 December, before GW14. [Back to the README](../README.md)
 
 ## Transfers
 
@@ -10,9 +10,11 @@ With your team ID entered, the budget starts at your bank plus what your lowest-
 
 ## My team
 
-![My team: pitch view, captain, line-up and transfer advice](my-team.png)
+![My team: four numbered steps on the left, the team after each step on the right](my-team.png)
 
-Captain and line-up advice first, then the best XI on a pitch and the five single transfers that add the most over five gameweeks. Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a 4-point hit. The ID is kept in the page address, so you can bookmark it.
+How to get from the team you have to the one the model would pick, in numbered steps. Step 1 sets the line-up and step 2 the captain: both are free, and the top of the page shows your expected points before and after them. Step 3 is the transfer that adds the most over five gameweeks, and step 4 the best one for the team you'd have after it (more steps if you hold more free transfers). *Why?* on each transfer shows where the extra points come from and both players' fixtures. The pitch shows the team today or after any step.
+
+Transfers use your real selling prices and bank, respect the three-per-club rule, and say whether each is worth a free transfer or a 4-point hit. The squad in the picture is a made-up sample. The ID is kept in the page address, so you can bookmark it.
 
 ![Your season: overall rank, and your line-ups against the model's](your-season.png)
 
@@ -22,12 +24,13 @@ Captain and line-up advice first, then the best XI on a pitch and the five singl
 
 ![Insights: value, ownership, finishing, the market and team strength](insights.png)
 
-- **Who's worth the money?** Price against expected points for one position. The five best-value players are labelled, and your own are ringed if a team ID is set.
+Each chart's title says what it found this week. With a team ID set, your own players are ringed or marked with a dot.
+
+- **Value.** Price against expected points for one position, with the five best-value players labelled.
 - **Differentials and traps.** Expected points against ownership.
-- **Who's beating their chances?** Goals minus expected goals.
+- **Finishing.** Goals minus expected goals.
 - **The market.** This gameweek's biggest net transfers in and out.
 - **Team strength.** Every club's attack against its defence: the numbers behind fixture difficulty.
-- **How good is the model?** Its [track record](track-record.png) this season, replayed from GW2.
 
 ## Captain
 
@@ -52,6 +55,12 @@ Search by name or club (accents and capitals don't matter), filter, and sort by 
 ![Compare: up to three players side by side](compare.png)
 
 On each row the best value is green and the worst red, only when the gap is big enough to matter. Four panels show expected points per gameweek, where those points come from, points over the last ten gameweeks, and fixtures.
+
+## Accuracy
+
+![Accuracy: gameweeks won, projected against scored points, one gameweek's top picks, and captains](track-record.png)
+
+The model checked against what happened, replayed from GW2 with only what was known at each deadline: how many gameweeks it ordered players better than points per game, whether players projected to score more did, its ten highest projections for any gameweek you open (misses included), and its captains against the crowd's.
 
 ## Links and versions
 

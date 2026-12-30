@@ -8,7 +8,7 @@ def element(pid, team, pos, cost, minutes, starts, xg="0.0", xa="0.0", xgc="0.0"
             "now_cost": cost, "minutes": minutes, "starts": starts, "expected_goals": xg,
             "expected_assists": xa, "expected_goal_involvements": "0", "expected_goals_conceded": xgc,
             "defensive_contribution": dc, "saves": saves, "bonus": bonus, "status": status,
-            "chance_of_playing_next_round": chance, "form": "0", "ep_next": "0", "selected_by_percent": "1.0",
+            "chance_of_playing_next_round": chance, "form": "0", "selected_by_percent": "1.0",
             "total_points": 0, "points_per_game": "0", "cost_change_event": 0, "cost_change_start": 0,
             "transfers_in_event": 0, "transfers_out_event": 0, "price_change_percent": "0",
             "penalties_order": None, "direct_freekicks_order": None, "corners_and_indirect_freekicks_order": None}

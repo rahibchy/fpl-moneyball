@@ -130,13 +130,21 @@ def value_map(pos_players, window, top=5):
     return fig
 
 
-def ring_squad(fig, pos_players, mine, window):
-    """Ring your own players in purple on a value map (added after caching, so the cached figure
-    doesn't depend on whose team is loaded)."""
-    df = pos_players[pos_players["value"].notna() & pos_players["id"].isin(mine)]
+def ring_squad(fig, pos_players, mine, window, x="price"):
+    """Ring your own players in purple on a value or ownership map (added after caching, so the cached
+    figure doesn't depend on whose team is loaded). x: the column across."""
+    shown = pos_players["value"].notna() if x == "price" else pos_players["minutes"] >= 270
+    df = pos_players[shown & pos_players["id"].isin(mine)]
     if len(df):
-        df = df.assign(_x=df["price"], _y=df["xp_5"])
+        df = df.assign(_x=df[x].clip(lower=0.1), _y=df["xp_5"])
         fig.add_trace(_points(df, "Your squad", "rgba(0,0,0,0)", size=17, ring=TEXT1, hover=_hover(df, window)))
+    return fig
+
+
+def mark_squad(fig, mine):
+    """Bold your own players' names, with a dot, on a bar chart built by _diverging."""
+    bars = fig.data[0]
+    bars.y = [f"<b>● {label}</b>" if int(i) in mine else label for i, label in zip(bars.ids, bars.y)]
     return fig
 
 
@@ -188,7 +196,7 @@ def _diverging(df, value_col, label_col, pos_color, neg_color, fmt, hover, heigh
     df = df.sort_values(value_col)
     colors = [pos_color if v > 0 else neg_color for v in df[value_col]]
     fig = go.Figure(go.Bar(
-        x=df[value_col], y=df[label_col], orientation="h", marker=dict(color=colors, cornerradius=4),
+        x=df[value_col], y=df[label_col], ids=df["id"].astype(str), orientation="h", marker=dict(color=colors, cornerradius=4),
         width=0.62, text=[fmt(v) for v in df[value_col]], textposition="outside", cliponaxis=False,
         textfont=dict(color=TEXT1, size=12, family=FONT), customdata=hover,
         hovertemplate="%{customdata}<extra></extra>"))
@@ -216,7 +224,7 @@ def finishing(players, min_minutes=450, each=8):
     hover = [f"<b>{_e(n)}</b> · {_e(t)}<br>{g:.0f} goals from {x:.1f} xG" for n, t, g, x in
              zip(pick["web_name"], pick["team_short"], pick["goals_scored"], pick["expected_goals"])]
     return _diverging(pick, "diff", "label", ABOVE, BELOW, lambda v: f"{v:+.1f}".replace("-", "−"), hover,
-                      sides=("← Fewer goals than chances", "More goals than chances →"))
+                      sides=("← Fewer goals", "More goals →"))
 
 
 def compact(n):
@@ -418,44 +426,52 @@ def track_accuracy(card):
     return fig
 
 
-def track_calibration(cal):
-    """Projected points in bins against the average actually scored. On the diagonal, the projections
-    meant what they said."""
+def track_bands(cal):
+    """Players grouped by projected points: what was projected (purple) against what they scored (green)."""
     if cal.empty:
         return None
-    top = float(max(cal["projected"].max(), cal["actual"].max())) + 0.6
-    fig = go.Figure(go.Scatter(x=[0, top], y=[0, top], mode="lines", name="Scored what was projected",
-                               line=dict(color=REFERENCE, width=1.5, dash="dot"), hoverinfo="skip"))
-    size = 8 + 14 * np.sqrt(cal["players"] / cal["players"].max())
-    fig.add_trace(go.Scatter(
-        x=cal["projected"], y=cal["actual"], mode="markers", name="Players projected in each band",
-        marker=dict(size=size, color=TEXT1, line=dict(color=SURFACE, width=2)), cliponaxis=False,
-        customdata=[f"<b>Projected {lab}</b><br>{p:.1f} projected on average<br>{a:.1f} scored on average<br>"
-                    f"{n:,} player-gameweeks" for lab, p, a, n in
-                    zip(cal["label"], cal["projected"], cal["actual"], cal["players"])],
-        hovertemplate="%{customdata}<extra></extra>"))
-    _layout(fig, 320, x_title="Projected points", y_title="Points actually scored")
-    fig.update_xaxes(range=[0, top])
-    fig.update_yaxes(range=[0, top])
+    fig = go.Figure()
+    for col, name, color in [("projected", "Projected", TEXT1), ("actual", "Scored", GOOD)]:
+        fig.add_trace(go.Bar(
+            y=[f"{lab} pts" for lab in cal["label"]], x=cal[col], name=name, orientation="h",
+            marker=dict(color=color, cornerradius=4), text=[f"{v:.1f}" for v in cal[col]], textposition="outside",
+            cliponaxis=False, textfont=dict(color=TEXT1, size=12, family=FONT),
+            customdata=[f"<b>Projected {lab} points</b><br>{p:.1f} projected on average<br>{a:.1f} scored on average<br>"
+                        f"{n:,} player-gameweeks" for lab, p, a, n in
+                        zip(cal["label"], cal["projected"], cal["actual"], cal["players"])],
+            hovertemplate="%{customdata}<extra></extra>"))
+    _layout(fig, 70 + 46 * len(cal))
+    fig.update_layout(barmode="group", bargap=0.35, bargroupgap=0.08)
+    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(color=TEXT1, size=13))
+    fig.update_xaxes(range=[0, float(max(cal["projected"].max(), cal["actual"].max())) * 1.12], showticklabels=False,
+                     showgrid=False)
     return fig
 
 
-def captain_race(card):
-    """Captain points over the season (doubled): the model's top projection each gameweek against the
-    player most managers captained."""
+def captain_weeks(card):
+    """Captain points (doubled) per gameweek: the model's captain minus the player most managers captained.
+    Purple: the model's scored more; grey: the crowd's did."""
     df = card.dropna(subset=["crowd_pts"])
     if df.empty:
         return None
-    mine, crowd = (2 * df["captain_pts"]).cumsum(), (2 * df["crowd_pts"]).cumsum()
-    fig = go.Figure()
-    fig.add_trace(_line(df["gw"], crowd, "Most-captained player", OUTLINE,
-                        [f"GW{g}: {_e(c)} scored {2 * p:.0f} as captain · running total {t:.0f}"
-                         for g, c, p, t in zip(df["gw"], df["crowd"], df["crowd_pts"], crowd)], dash="dot"))
-    fig.add_trace(_line(df["gw"], mine, "This model's captain", TEXT1,
-                        [f"<b>GW{g}</b>: {_e(c)} scored {2 * p:.0f} as captain · running total {t:.0f}"
-                         for g, c, p, t in zip(df["gw"], df["captain"], df["captain_pts"], mine)]))
-    _layout(fig, 320, y_title="Captain points, running total")
-    _gw_axis(fig, df["gw"])
+    return _weekly(df["gw"], 2 * (df["captain_pts"] - df["crowd_pts"]), "Model's captain minus the crowd's",
+                   [f"<b>GW{g}</b><br>Model: {_e(c)}, {2 * p:.0f}<br>Most captained: {_e(w)}, {2 * q:.0f}" for g, c, p, w, q in
+                    zip(df["gw"], df["captain"], df["captain_pts"], df["crowd"], df["crowd_pts"])])
+
+
+def _weekly(gws, diff, y_title, hover):
+    """One bar per gameweek above or below zero, with its value."""
+    fig = go.Figure(go.Bar(
+        x=gws, y=diff, marker=dict(color=[ABOVE if d > 0 else BELOW for d in diff], cornerradius=4), width=0.6,
+        text=[f"{d:+.0f}".replace("-", "−") if d else "0" for d in diff], textposition="outside", cliponaxis=False,
+        textfont=dict(color=TEXT1, size=11, family=FONT), outsidetextfont=dict(color=TEXT1, size=11, family=FONT),
+        insidetextfont=dict(color=TEXT1, size=11, family=FONT), customdata=hover,
+        hovertemplate="%{customdata}<extra></extra>"))
+    fig.add_hline(y=0, line=dict(color=OUTLINE, width=1))
+    _layout(fig, 300, y_title=y_title, legend=False)
+    _gw_axis(fig, gws)
+    span = float(diff.abs().max() or 1) * 1.3
+    fig.update_yaxes(range=[-span, span], zeroline=False)
     return fig
 
 
@@ -480,23 +496,10 @@ def season_lineups(hist):
     df = hist.dropna(subset=["model"])
     if df.empty:
         return None
-    diff = df["model"] - df["points"]
-    colors = [ABOVE if d > 0 else BELOW for d in diff]
-    fig = go.Figure(go.Bar(
-        x=df["gw"], y=diff, marker=dict(color=colors, cornerradius=4), width=0.6,
-        text=[f"{d:+.0f}".replace("-", "−") if d else "0" for d in diff], textposition="outside", cliponaxis=False,
-        textfont=dict(color=TEXT1, size=11, family=FONT), outsidetextfont=dict(color=TEXT1, size=11, family=FONT),
-        insidetextfont=dict(color=TEXT1, size=11, family=FONT),
-        customdata=[f"<b>GW{g}</b>{' · ' + _e(c) if isinstance(c, str) else ''}<br>You scored {p:.0f}<br>"
+    return _weekly(df["gw"], df["model"] - df["points"], "Model's line-up minus yours",
+                   [f"<b>GW{g}</b>{' · ' + _e(c) if isinstance(c, str) else ''}<br>You scored {p:.0f}<br>"
                     f"The model's line-up and captain: {m:.0f}" for g, c, p, m in
-                    zip(df["gw"], df["chip"], df["points"], df["model"])],
-        hovertemplate="%{customdata}<extra></extra>"))
-    fig.add_hline(y=0, line=dict(color=OUTLINE, width=1))
-    _layout(fig, 300, y_title="Model's line-up minus yours", legend=False)
-    _gw_axis(fig, df["gw"])
-    span = float(diff.abs().max() or 1) * 1.3
-    fig.update_yaxes(range=[-span, span], zeroline=False)
-    return fig
+                    zip(df["gw"], df["chip"], df["points"], df["model"])])
 
 
 # --- Season planner ---------------------------------------------------------------------------

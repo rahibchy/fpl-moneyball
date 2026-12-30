@@ -134,6 +134,19 @@ def test_bonus_comes_from_chances_not_bonus_already_won(league):
             assert (g["bonus_base_90"] + g["bonus_attack_90"]).mean() == pytest.approx(g["bonus_raw90"].mean(), abs=0.02)
 
 
+def test_clubs_yet_to_play_do_not_lower_the_average(league):
+    """Opening weekend: only clubs 1 and 2 have played. The others start at those two clubs' average."""
+    static, fixtures = league
+    for e in static["elements"]:
+        if e["team"] in (3, 4):
+            e.update(minutes=0, starts=0, expected_goals="0", expected_goals_conceded="0")
+    for f in fixtures:
+        f["finished"] = f["id"] == 1
+    teams = model.team_table(static, fixtures).set_index("id")
+    assert teams.at[3, "xg_against"] == pytest.approx(teams.loc[[1, 2], "xg_against"].mean())
+    assert teams.at[3, "xg_against"] > 1
+
+
 def test_early_season_prior_is_not_zero(league):
     """With nobody near 900 minutes (gameweek 3, say), rates must still shrink towards a real average."""
     static, fixtures = league

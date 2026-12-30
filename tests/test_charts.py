@@ -62,7 +62,15 @@ def test_finishing_is_goals_minus_xg_in_neutral_tones():
     assert min(bar.x) == diffs.iloc[0] and max(bar.x) == diffs.iloc[-1]
     assert all(c == (charts.ABOVE if v > 0 else charts.BELOW) for v, c in zip(bar.x, bar.marker.color))
     assert not {charts.GOOD, charts.BAD} & set(bar.marker.color)               # no verdict: not green or red
-    assert [a.text for a in fig.layout.annotations] == ["← Fewer goals than chances", "More goals than chances →"]
+    assert [a.text for a in fig.layout.annotations] == ["← Fewer goals", "More goals →"]
+
+
+def test_your_players_are_marked_on_the_bars_by_id_not_name():
+    df = players().assign(web_name="Silva")          # shared names: only the right one is marked
+    bars = charts.market(df).data[0]
+    mine = int(bars.ids[3])
+    marked = charts.mark_squad(charts.market(df), {mine}).data[0]
+    assert [i for i, label in enumerate(marked.y) if "●" in label] == [3]
 
 
 def test_market_uses_neutral_colours_and_compact_labels():
@@ -164,10 +172,12 @@ def test_track_record_charts_compare_the_model_with_a_grey_rival():
     fig = charts.track_accuracy(card)
     assert [t.name for t in fig.data] == ["Points per game so far", "This model"]
     assert fig.data[0].line.color == charts.OUTLINE and fig.data[1].line.color == charts.TEXT1
-    race = charts.captain_race(card)
-    assert list(race.data[1].y) == [16, 20] and list(race.data[0].y) == [26, 44]   # doubled, running totals
+    captains = charts.captain_weeks(card)
+    assert list(captains.data[0].y) == [-10, -14]                                  # doubled, model minus crowd
     cal = pd.DataFrame({"projected": [0.4, 2.5], "actual": [0.8, 2.5], "players": [100, 10], "label": ["0–1", "2–3"]})
-    assert charts.track_calibration(cal).data[1].x[1] == 2.5
+    bands = charts.track_bands(cal)
+    assert [t.name for t in bands.data] == ["Projected", "Scored"] and list(bands.data[1].x) == [0.8, 2.5]
+    assert charts.track_bands(cal.iloc[0:0]) is None and charts.captain_weeks(card.iloc[0:0]) is None
     assert charts.track_accuracy(card.iloc[0:0]) is None
 
 

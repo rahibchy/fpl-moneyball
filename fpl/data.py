@@ -3,6 +3,9 @@
 The API is public but undocumented. Everything here runs on the server (the API sends no CORS
 headers), and the app caches the results, so a page view never hits the API directly.
 """
+import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -20,7 +23,7 @@ BADGE = "https://resources.premierleague.com/premierleague25/badges/{code}.svg"
 SHIRT = "https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_{code}{gk}-110.png"
 
 
-def get_json(path, timeout=30):
+def get_json(path, timeout=10):
     response = requests.get(f"{API}/{path}", headers=HEADERS, timeout=timeout)
     response.raise_for_status()
     return response.json()
@@ -31,14 +34,38 @@ def fetch_core():
     return get_json("bootstrap-static/"), get_json("fixtures/")
 
 
+class LiveCore:
+    """fetch_core, refreshed once an hour. While FPL can't be reached, the last good copy stands in and FPL is
+    tried again at most once a minute, so an outage neither empties the page nor makes every visitor wait."""
+    FRESH, RETRY = 3600, 60  # seconds
+
+    def __init__(self):
+        self.core, self.at, self.failed = None, None, None
+        self.lock = threading.Lock()
+
+    def get(self):
+        with self.lock:
+            now = time.time()
+            due = self.at is None or now - self.at >= self.FRESH
+            if due and (self.failed is None or now - self.failed >= self.RETRY):
+                try:
+                    self.core, self.at, self.failed = fetch_core(), now, None
+                except (requests.RequestException, ValueError):
+                    logging.getLogger(__name__).exception("Fetching from FPL failed")
+                    self.failed = time.time()
+            if self.core is None:
+                raise requests.ConnectionError("FPL can't be reached")
+            return self.core
+
+
 def fetch_histories(player_ids, workers=4):
     """Per-gameweek history for a handful of players (element-summary), a few at a time.
-    Returns {player id: list of gameweek rows}; a player whose request fails gets an empty list."""
+    Returns {player id: list of gameweek rows}; a player whose request fails gets None."""
     def one(pid):
         try:
             return pid, get_json(f"element-summary/{pid}/", timeout=15).get("history", [])
         except (requests.RequestException, ValueError):
-            return pid, []
+            return pid, None
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return dict(pool.map(one, player_ids))
@@ -93,6 +120,8 @@ def fetch_team(team_id):
         bought = squad.bought_prices(transfers, history)
         held = [p["element"] for p in picks["picks"] if p["element"] not in bought]
         for pid, rows in fetch_histories(held).items():
+            if rows is None:  # guessing his price would give a wrong budget without saying so
+                raise requests.ConnectionError(f"No price history for player {pid}")
             value = squad.price_at(rows, joined)
             if value:
                 joined_prices[pid] = value
@@ -102,13 +131,14 @@ def fetch_team(team_id):
 
 def resolve_photos(codes, workers=8):
     """{player code: photo URL}. Streamlit strips onerror handlers from HTML, so the fallback
-    happens here: the current photo, then the older one, then FPL's own placeholder. Call it only
+    happens here: the current photo, then the older one, then FPL's own placeholder. When the check itself
+    fails the photo is assumed to be there, since the answer is kept for a day. Call it only
     for the few players shown as cards: it makes up to two HEAD requests per player."""
     def exists(url):
         try:
             return requests.head(url, headers=HEADERS, timeout=5).status_code == 200
         except requests.RequestException:
-            return False
+            return True
 
     def one(code):
         for pattern in (PHOTO, PHOTO_LEGACY):

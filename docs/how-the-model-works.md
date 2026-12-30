@@ -38,8 +38,9 @@ The model is in [`fpl/model.py`](../fpl/model.py), the team advice in [`fpl/squa
 |---|---|---|
 | GW2 to GW13 | 2 points (55% in the right order) | 12 points (52%) |
 | GW2 to GW16 | 1 point (55%) | 6 points (53%) |
+| GW2 to GW17 | 1 point (55%) | 4 points (53%) |
 
-Until the replay has run on the server, the app uses the GW2 to GW16 figures.
+Until the replay has run on the server, the app uses the GW2 to GW17 figures.
 
 **Chance of a haul.** Each captain option gets 20,000 simulated matches, built from the same pieces as the projection: whether he plays and for 60 minutes, goals and assists as random (Poisson) draws, goals conceded, saves, defensive contributions, and bonus tied to his returns. The simulations average to the projection. Checked on GW2 to GW13 of 2026/27, over each week's 40 highest projections (480 player-weeks), the model expected 9% to reach 10 points and 8% did. The highest chances ran too high: for the 60 highest, it expected 16% and 12% did. Read them as a ranking more than exact odds.
 

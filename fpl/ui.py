@@ -106,7 +106,11 @@ PART_LABELS = [("xp5_goals", "Goals"), ("xp5_assists", "Assists"), ("xp5_clean_s
 
 def points_breakdown(p):
     """Where the expected points come from, as a small bar list (largest first)."""
-    parts = [(label, p[key]) for key, label in PART_LABELS if abs(p.get(key, 0)) >= 0.05]
+    return bar_list([(label, p[key]) for key, label in PART_LABELS if abs(p.get(key, 0)) >= 0.05])
+
+
+def bar_list(parts, plus=False):
+    """[(label, value)] as thin bars, largest first, on one scale. plus: print a + on gains (differences)."""
     if not parts:
         return ""
     top = max(abs(v) for _, v in parts) or 1
@@ -114,8 +118,8 @@ def points_breakdown(p):
     for label, value in sorted(parts, key=lambda kv: -kv[1]):
         width = abs(value) / top * 100
         cls = "neg" if value < 0 else ""
-        rows.append(f'<div class="bk-row"><span>{label}</span><span class="bk-bar"><i class="{cls}" style="width:{width:.0f}%">'
-                    f'</i></span>{num(signed(value) if value < 0 else f"{value:.1f}")}</div>')
+        rows.append(f'<div class="bk-row"><span>{escape(label)}</span><span class="bk-bar"><i class="{cls}" style="width:{width:.0f}%">'
+                    f'</i></span>{num(signed(value) if plus or value < 0 else f"{value:.1f}")}</div>')
     return f'<div class="bk">{"".join(rows)}</div>'
 
 
@@ -148,7 +152,9 @@ def player_card(p, photo, badge, strip, headline, headline_label, history=None, 
     meta = (f'<img class="badge" src="{escape(badge, quote=True)}" alt="" width="16" height="16">'
             f'{escape(p["team_short"])} · {escape(p["position"])} · {num(price(p["price"]))}')
     xp5 = num(f"{p['xp_5']:.1f}")
-    stats = [f"{xp5} pts {escape(window)}", f"{num(pct(p['selected_by_percent']))} owned"]
+    stats = [f"{num(pct(p['selected_by_percent']))} owned"]
+    if headline != f"{p['xp_5']:.1f}":  # already the big number when the list is ranked by it
+        stats.insert(0, f"{xp5} pts {escape(window)}")
     if p.get("set_pieces"):
         stats.append(f'<span class="duty">{escape(p["set_pieces"])}</span>')
     flag = availability_flag(p["status"], p.get("chance_of_playing_next_round"))
@@ -325,20 +331,64 @@ def rank_row(rank, p, shirt, headline, headline_label, chips, card=None, note=""
     return pop(row, card, group="rank") if card else row
 
 
-def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, window, cards=(None, None)):
-    """Sell X, buy Y, with the expected gain over the window and the money left. cards: optional small
-    player cards (HTML) that open when a name is tapped."""
+def step(n, title, body, gain, unit, todo=True):
+    """One numbered step towards the recommended team: what to do, why, and the points it adds. todo:
+    False when it is already done, shown as a tick. A step can be worth doing and still add 0.0 (a swap FPL's
+    automatic substitutions would make anyway)."""
+    right = f'<b class="num">{escape(signed(gain))}</b><span>{escape(unit)}</span>' if todo else "<b>✓</b><span>nothing to do</span>"
+    return (f'<div class="step"><span class="step-n num">{n}</span><div class="step-t">{escape(title)}</div>'
+            f'<div class="step-g">{right}</div><div class="step-b">{body}</div></div>')
+
+
+def swap_reasons(out, inn, gain, window, out_chips, in_chips, note=""):
+    """Why the buy is projected higher than the sale: the difference in each part of their expected points,
+    then both players' fixtures. note: why the team gains more or less than the gap between the two."""
+    parts = [(label, inn.get(key, 0) - out.get(key, 0)) for key, label in PART_LABELS]
+    o, i = escape(out["web_name"]), escape(inn["web_name"])
+    return (f'<p>{i} is projected {num(format(inn["xp_5"], ".1f"))} points over {escape(window)}, {o} '
+            f'{num(format(out["xp_5"], ".1f"))}. {escape(note)}</p>'
+            f'<div class="dt-h">Where the difference comes from</div>{bar_list([p for p in parts if abs(p[1]) >= 0.05], plus=True)}'
+            f'<div class="dt-h">Fixtures</div><div class="fx"><span>{i}</span><span>{in_chips}</span>'
+            f'<span>{o}</span><span>{out_chips}</span></div>')
+
+
+def week_strip(weeks):
+    """One square per gameweek: ✓ won, = level, – lost. weeks: [(gameweek, "won" | "level" | "lost", hover)]."""
+    mark = {"won": "✓", "level": "=", "lost": "–"}
+    return '<div class="wks">' + "".join(
+        f'<span class="wk {r}" title="{escape(tip, quote=True)}"><i>{mark[r]}</i><span class="num">{g}</span></span>'
+        for g, r, tip in weeks) + '</div>'
+
+
+def pick_bars(rows):
+    """Projected against scored, one row per player: the bar is what the player scored, the line is what was
+    projected. Green when the player did at least as well. rows: [(name, club, projected, scored)]."""
+    top = max([max(p, a) for _, _, p, a in rows] + [1])
+    return '<div class="pk">' + "".join(
+        f'<div class="pk-row"><span class="pk-name"><b>{escape(n)}</b> {escape(c)}</span>'
+        f'<span class="pk-bar"><i class="{"hit" if a >= p else ""}" style="width:{max(a, 0) / top * 100:.1f}%"></i>'
+        f'<u style="left:{p / top * 100:.1f}%"></u></span>'
+        f'<span class="pk-num"><b class="num">{a:.0f}</b> <span class="num">of {p:.1f}</span></span></div>'
+        for n, c, p, a in rows) + '</div>'
+
+
+def swap_pair(out, inn, out_shirt, in_shirt, cards=(None, None)):
+    """Sell X → buy Y, with prices. cards: optional small player cards (HTML) that open when a name is tapped."""
     def name(p, card):
         b = f'<b>{escape(p["web_name"])}</b>'
         return pop(b, card, group="pitch") if card else b
-    return (f'<div class="tr">'
-            f'<div class="tr-p out"><img src="{escape(out_shirt, quote=True)}" alt="" width="30" height="40">'
+    return (f'<div class="tr-p out"><img src="{escape(out_shirt, quote=True)}" alt="" width="30" height="40">'
             f'<div><span class="tr-label">Sell</span>{name(out, cards[0])}'
             f'<span class="tr-meta">{escape(out["team_short"])} · <span class="nw">sells for {num(price(out["sell"]))}</span></span></div></div>'
             f'<div class="tr-arrow" aria-hidden="true">→</div>'
             f'<div class="tr-p"><img src="{escape(in_shirt, quote=True)}" alt="" width="30" height="40">'
             f'<div><span class="tr-label">Buy</span>{name(inn, cards[1])}'
-            f'<span class="tr-meta">{escape(inn["team_short"])} · <span class="nw">{num(price(inn["price"]))}</span></span></div></div>'
+            f'<span class="tr-meta">{escape(inn["team_short"])} · <span class="nw">{num(price(inn["price"]))}</span></span></div></div>')
+
+
+def transfer_row(out, inn, gain, bank_after, verdict, out_shirt, in_shirt, window, cards=(None, None)):
+    """A swap_pair with the expected gain over the window and the money left."""
+    return (f'<div class="tr">{swap_pair(out, inn, out_shirt, in_shirt, cards)}'
             f'<div class="tr-gain"><b class="num">{escape(signed(gain))}</b><span>pts {escape(window)}</span></div>'
             f'<div class="tr-foot">{escape(verdict)} · {num(price(bank_after))} left in the bank</div>'
             f'</div>')

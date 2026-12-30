@@ -76,8 +76,10 @@ def team_table(static, fixtures):
     raw_for = teams["id"].map(xg_for).fillna(0) / games
     raw_against = teams["id"].map(xg_against).fillna(0) / games
     w = teams["played"] / (teams["played"] + TEAM_PRIOR_GAMES)
-    teams["xg_for"] = w * raw_for + (1 - w) * raw_for.mean()
-    teams["xg_against"] = w * raw_against + (1 - w) * raw_against.mean()
+    seen = teams["played"] > 0  # on the opening weekend, clubs yet to play would drag the average to zero
+    mean_for, mean_against = (raw_for[seen].mean(), raw_against[seen].mean()) if seen.any() else (0.0, 0.0)
+    teams["xg_for"] = w * raw_for + (1 - w) * mean_for
+    teams["xg_against"] = w * raw_against + (1 - w) * mean_against
     return teams
 
 
@@ -167,7 +169,7 @@ def player_table(static, teams):
     p["position"] = p["element_type"].map(POSITIONS)
     p["price"] = p["now_cost"] / 10
     for col in ["minutes", "starts", "expected_goals", "expected_assists", "expected_goal_involvements",
-                "defensive_contribution", "saves", "bonus", "form", "ep_next", "selected_by_percent",
+                "defensive_contribution", "saves", "bonus", "form", "selected_by_percent",
                 "total_points", "points_per_game", "cost_change_event", "cost_change_start",
                 "transfers_in_event", "transfers_out_event", "price_change_percent"]:
         p[col] = num(p[col]) if col in p else 0.0
@@ -192,7 +194,6 @@ def player_table(static, teams):
         p[f"{stat}_90"] = (nineties * p[f"{stat}_raw90"] + PLAYER_PRIOR_90S * prior) / (nineties + PLAYER_PRIOR_90S)
 
     p["xg_90"], p["xa_90"] = p["expected_goals_90"], p["expected_assists_90"]
-    p["xgi_90"] = p["xg_90"] + p["xa_90"]
     p["bonus_base_90"], p["bonus_attack_90"] = bonus_rates(p, regulars)
     p["xgi_90_raw"] = p["expected_goals_raw90"] + p["expected_assists_raw90"]
 

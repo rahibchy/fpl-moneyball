@@ -23,7 +23,7 @@ STATS = ["minutes", "starts", "expected_goals", "expected_assists", "expected_go
          "expected_goals_conceded", "defensive_contribution", "saves", "bonus", "total_points",
          "goals_scored", "assists", "clean_sheets", "goals_conceded"]
 DOUBTFUL = 50   # chance of playing given to a player who missed the previous gameweek while his team played
-CALIBRATION_BINS = [0, 1, 2, 3, 4, 5, 6, 8, np.inf]
+CALIBRATION_BINS = [0, 2, 3, 4, 5, np.inf]
 
 
 # --- Gameweek data ---------------------------------------------------------------------------
@@ -71,7 +71,7 @@ def static_as_of(static, live, fixtures, k):
         if missed:
             e["status"], e["chance_of_playing_next_round"] = "d", DOUBTFUL
         elements.append(e)
-    events = [dict(ev, is_current=ev["id"] == k - 1, is_previous=ev["id"] == k - 2, is_next=ev["id"] == k,
+    events = [dict(ev, is_current=ev["id"] == k - 1, is_next=ev["id"] == k,
                    finished=ev["id"] < k) for ev in static["events"]]
     return {**static, "elements": elements, "events": events}
 
@@ -146,8 +146,6 @@ def scorecard(rep, static):
             "gw": int(k),
             "model_corr": rank_corr(judged["xp_next"], judged["actual"]),
             "baseline_corr": rank_corr(judged["baseline"], judged["actual"]),
-            "model_mae": float((judged["xp_next"] - judged["actual"]).abs().mean()),
-            "baseline_mae": float((judged["baseline"] - judged["actual"]).abs().mean()),
             "captain": pick["web_name"], "captain_xp": float(pick["xp_next"]), "captain_pts": float(pick["actual"]),
             "crowd": crowd_row["web_name"].iloc[0] if len(crowd_row) else None,
             "crowd_pts": float(crowd_row["actual"].iloc[0]) if len(crowd_row) else np.nan,
@@ -218,12 +216,11 @@ def team_history(picks_by_gw, history, rep, live, positions):
         chip = chips.get(gw)
         mine = [(p["element"], positions.get(p["element"]), p["position"], p["is_captain"], p["is_vice_captain"])
                 for p in picks["picks"]]
-        yours = week_points(mine, minutes, points, chip)
         xp = rep[rep["gw"] == gw].set_index("id")["xp_next"].to_dict() if len(rep) else {}
         model_pts = (week_points(model_lineup([m[0] for m in mine], positions, xp), minutes, points, chip)
                      if xp else np.nan)
         h = official[gw]
-        rows.append({"gw": gw, "points": float(h["points"]), "yours_rescored": yours, "model": model_pts,
+        rows.append({"gw": gw, "points": float(h["points"]), "model": model_pts,
                      "overall_rank": h.get("overall_rank"), "chip": chip})
     return pd.DataFrame(rows)
 
@@ -232,7 +229,7 @@ def team_history(picks_by_gw, history, rep, live, positions):
 # Measured on the replay of 2026/27, GW2-16: among each week's 60 highest projections, pairs closer than
 # these gaps finished in the projected order only about half the time (55% within 1 point for one
 # gameweek, 53% within 6 points over five). Used until the replay has been run on this server (tie_gaps).
-TIE_DEFAULTS = {"week": 1.0, "window": 6.0, "week_acc": 0.55, "window_acc": 0.53, "source": "GW2–16 of 2026/27"}
+TIE_DEFAULTS = {"week": 1.0, "window": 4.0, "week_acc": 0.55, "window_acc": 0.53, "source": "GW2–17 of 2026/27"}
 WEEK_BINS = (0, 0.25, 0.5, 1, 1.5, 2, 3, 5, 100)
 WINDOW_BINS = (0, 0.5, 1, 2, 3, 4, 6, 8, 12, 100)
 

@@ -144,3 +144,19 @@ def test_compare_table_three_players_ties_and_gaps():
     prices = [card_row(id=1, code=1, price=6.5), card_row(id=2, code=2, price=6.2)]
     html = ui.compare_table(prices, {}, ("#1", "#2"), [("Price", "price", str, False, 0.3)])
     assert 'class="up"' in html                                               # £0.3m apart counts, despite floats
+
+
+def test_steps_and_reasons_escape_names_and_show_signed_differences():
+    out, inn = card_row(xp_5=20.0, xp5_goals=4.0), card_row(web_name="<Silva>", xp_5=24.0, xp5_goals=6.0, xp5_assists=3.5)
+    why = ui.swap_reasons(out, inn, 3.0, "GW19–23", "", "")
+    assert "&lt;Silva&gt; is projected" in why and "<Silva>" not in why
+    assert "+2.0" in why and "−0.5" in why and "Bonus" not in why      # equal parts are left out
+    assert "+3.0" in ui.step(1, "Set the line-up", "", 3.0, "pts")
+    assert "nothing to do" in ui.step(2, "Captain", "", 0.0, "pts", todo=False)
+    assert "nothing to do" not in ui.step(1, "Set the line-up", "", 0.0, "pts")   # an auto-sub: act, but no gain
+
+
+def test_pick_bars_mark_players_who_matched_their_projection():
+    html = ui.pick_bars([("A", "ARS", 5.0, 10.0), ("B", "LIV", 4.0, -1.0)])
+    assert html.count('class="hit"') == 1 and "width:0.0%" in html
+    assert "\n" not in html

@@ -131,10 +131,13 @@ def _plays(row):
     return getattr(row, "available", 1) > 0
 
 
-def current_lineup(squad):
+def current_lineup(squad, playing=None):
     """Your XI and captain as FPL would play them: a starter with no chance of playing is replaced
     by the first bench player who can play and keeps the formation legal (keeper for keeper), and
-    if the captain won't play the vice takes the armband. Returns (xi ids, captain id or None)."""
+    if the captain won't play the vice takes the armband. playing: the team ids with a match that gameweek
+    (a fit player whose club has none doesn't play either). Returns (xi ids, captain id or None)."""
+    if playing is not None:
+        squad = squad.assign(available=squad["available"].where(squad["team"].isin(playing), 0))
     ordered = list(squad.sort_values("slot").itertuples())
     xi, bench = ordered[:11], ordered[11:]
     used = set()
@@ -180,18 +183,28 @@ def squad_strength(rows):
     return total + max(pts[i] for i in xi) + BENCH_WEIGHT * sum(pts[i] for i in bench)
 
 
+def clubs_over_limit(squad):
+    """Clubs you own more than three players from (a real-life move can do that). Until it's put right, FPL
+    only accepts a transfer that sells one of them."""
+    counts = squad["team"].value_counts()
+    return set(counts[counts > MAX_PER_CLUB].index)
+
+
 def transfer_options(squad, players, bank, score="xp_5", min_minutes=270, top=5, candidates=12):
     """The best single transfers. For each player you own, try the strongest affordable players in
     the same position (three-per-club rule respected) and measure how much each swap improves the
     squad's strength (best XI + captain + a little bench). Ranked by that gain."""
     owned = set(squad["id"])
     clubs = squad["team"].value_counts()
+    over = clubs_over_limit(squad)
     pool = players[(~players["id"].isin(owned)) & (players["minutes"] >= min_minutes)
                    & (players["available"] >= 0.75) & (players["status"] != "u")]
     rows = _rows(squad, score)
     base = squad_strength(rows)
     pairs = []
     for out in squad.itertuples():
+        if over and out.team not in over:
+            continue
         budget = out.sell + bank
         same = pool[(pool["position"] == out.position) & (pool["price"] <= budget + 1e-9)]
         club_ok = pd.Series([clubs.get(t, 0) - (1 if t == out.team else 0) < MAX_PER_CLUB for t in same["team"]],
@@ -215,16 +228,41 @@ def transfer_options(squad, players, bank, score="xp_5", min_minutes=270, top=5,
     return options[:top]
 
 
+def transfer_path(squad, players, bank, steps, min_minutes=270):
+    """The best transfer, then the best one for the team you'd have after it, and so on: up to `steps`
+    transfers, each with its gain, the bank it leaves and the squad after it.
+    shortcut: the best single move each time, not the best set of moves; search sets if pairs turn out to
+    beat it by enough to matter."""
+    path = []
+    for _ in range(steps):
+        options = transfer_options(squad, players, bank, min_minutes=min_minutes, top=1)
+        if not options:
+            break
+        move = options[0]
+        slot = squad["id"] == move["out"]
+        new = players[players["id"] == move["in"]].assign(
+            sell=lambda d: d["price"], slot=squad.loc[slot, "slot"].iloc[0], starting=squad.loc[slot, "starting"].iloc[0],
+            is_captain=False, is_vice_captain=False)
+        squad = pd.concat([squad[~slot], new], ignore_index=True).sort_values("slot", ignore_index=True)
+        players = players[~players["id"].isin([move["out"]])]  # selling a player to buy him back is no plan
+        bank = move["bank_after"]
+        path.append({**move, "squad": squad})
+    return path
+
+
 def best_swap(squad, cand, bank, score="xp_5"):
     """Which of your players a candidate should replace, and what it adds: (out id, gain) over the window,
     measured exactly as transfer_options measures it (squad strength: best XI + captain + a little bench),
     so Transfers and My team never quote different numbers for the same swap. (None, None) if no sale in
     that position pays for the candidate (selling price + bank) or the swap would break the club limit."""
     clubs = squad["team"].value_counts()
+    over = clubs_over_limit(squad)
     rows = _rows(squad, score)
     base = squad_strength(rows)
     best = (None, None)
     for out in squad[squad["position"] == cand["position"]].itertuples():
+        if over and out.team not in over:
+            continue
         if cand["price"] > out.sell + bank + 1e-9:
             continue
         if clubs.get(cand["team"], 0) - (1 if out.team == cand["team"] else 0) >= MAX_PER_CLUB:
@@ -237,9 +275,15 @@ def best_swap(squad, cand, bank, score="xp_5"):
 
 
 def swap_blocker(squad, cand, bank):
-    """Why best_swap found no sale for a candidate: 'budget' (no player in that position sells for enough)
-    or 'club' (every affordable swap would make four from his club)."""
+    """Why best_swap found no sale for a candidate: 'over' (you own four from one club, none of them in this
+    position, and one has to go first), 'budget' (no player in that position sells for enough) or 'club'
+    (every affordable swap would make four from his club)."""
     same = squad[squad["position"] == cand["position"]]
+    over = clubs_over_limit(squad)
+    if over:
+        same = same[same["team"].isin(over)]
+        if same.empty:
+            return "over"
     if not (same["sell"] + bank + 1e-9 >= cand["price"]).any():
         return "budget"
     return "club"
